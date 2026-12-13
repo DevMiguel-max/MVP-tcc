@@ -2,40 +2,13 @@
 
 import { useState, useEffect } from "react";
 
-interface PointConfig {
-  id: string;
-  name: string;
-  limit: number;
-}
+import { PointSettings } from "@/components/PointSettings";
 
 export default function ConfiguracoesPage() {
-  const [points, setPoints] = useState<PointConfig[]>([]);
   const [apiKey, setApiKey] = useState<string>("");
   const [showKey, setShowKey] = useState(false);
   const [simRunning, setSimRunning] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [editingLimit, setEditingLimit] = useState<Record<string, string>>({});
-  const [editingName, setEditingName] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    fetch("/api/points")
-      .then((r) => r.json())
-      .then((d) => {
-        const pts = d.points.map((p: any) => ({ id: p.id, name: p.name, limit: p.limit }));
-        setPoints(pts);
-        const limMap: Record<string, string> = {};
-        const nameMap: Record<string, string> = {};
-        for (const p of pts) {
-          limMap[p.id] = String(p.limit);
-          nameMap[p.id] = p.name;
-        }
-        setEditingLimit(limMap);
-        setEditingName(nameMap);
-      })
-      .catch(() => {});
-
-  }, []);
-
   const accessKey = async (copy: boolean) => {
     if (showKey && !copy) {
       setShowKey(false);
@@ -79,35 +52,11 @@ export default function ConfiguracoesPage() {
     return () => clearInterval(interval);
   }, []);
 
-  const savePoint = async (id: string) => {
-    const limit = parseFloat(editingLimit[id]);
-    const name = editingName[id]?.trim();
-    if (isNaN(limit) || limit <= 0 || limit > 100 || !name) {
-      setMessage({ type: "err", text: "Limite deve ser entre 0 e 100; nome não pode ser vazio." });
-      return;
-    }
-    try {
-      const res = await fetch(`/api/points/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, limit }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPoints(points.map((p) => (p.id === id ? { ...p, name: data.point.name, limit: data.point.limit } : p)));
-        setMessage({ type: "ok", text: `Ponto ${id} atualizado.` });
-      } else {
-        const data = await res.json();
-        setMessage({ type: "err", text: data.message ?? "Erro." });
-      }
-    } catch {
-      setMessage({ type: "err", text: "Erro de conexão." });
-    }
-  };
-
   return (
     <div>
       <h1 className="font-display text-3xl font-bold text-accent mb-6">Configurações</h1>
+
+      <PointSettings />
 
       {/* Mensagem */}
       {message && (
@@ -167,42 +116,6 @@ export default function ConfiguracoesPage() {
         </p>
       </div>
 
-      {/* Pontos */}
-      <div className="card">
-        <h2 className="font-display text-lg font-semibold mb-4">Pontos de Medição</h2>
-        <div className="space-y-4">
-          {points.map((p) => (
-            <div key={p.id} className="flex flex-wrap items-end gap-3 p-3 bg-white/5 rounded-lg">
-              <div className="font-mono text-sm text-slate-400 w-12">{p.id}</div>
-              <div>
-                <label htmlFor={`name-${p.id}`} className="block text-xs text-slate-400 mb-1">Nome</label>
-                <input
-                  type="text" id={`name-${p.id}`}
-                  value={editingName[p.id] ?? p.name}
-                  onChange={(e) => setEditingName({ ...editingName, [p.id]: e.target.value })}
-                  className="bg-navy-700 border border-white/15 rounded px-2 py-1.5 text-sm text-slate-100 w-40"
-                />
-              </div>
-              <div>
-                <label htmlFor={`limit-${p.id}`} className="block text-xs text-slate-400 mb-1">Limite (%)</label>
-                <input
-                  type="number" id={`limit-${p.id}`}
-                  step="0.1"
-                  value={editingLimit[p.id] ?? p.limit}
-                  onChange={(e) => setEditingLimit({ ...editingLimit, [p.id]: e.target.value })}
-                  className="bg-navy-700 border border-white/15 rounded px-2 py-1.5 text-sm text-slate-100 w-20 font-mono"
-                />
-              </div>
-              <button
-                onClick={() => savePoint(p.id)}
-                className="bg-accent hover:bg-accent-dark text-navy font-semibold px-4 py-1.5 rounded text-sm transition-colors"
-              >
-                Salvar
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

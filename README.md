@@ -21,6 +21,14 @@ Substitui a coleta manual de amostras com resultado tardio por medição contín
 
 O modo automático prefere hardware sempre que há histórico do ESP32 ou um alerta de hardware em aberto. O simulador é selecionado automaticamente apenas quando só há leituras simuladas. Cada origem mantém sua própria série e seus alertas. O painel sinaliza leituras com mais de 15 segundos, perda de conexão e recuperação antes do fechamento de um alerta. A API do firmware continua a mesma.
 
+### Cadastrar uma pilha ou esteira
+
+1. Acesse **Configurações → Novo ponto** com acesso administrativo. Escolha **Pilha** ou **Esteira**, dê um nome ao ponto e informe o limite de umidade. O valor sugerido de 9% é ilustrativo.
+2. Confira o código do ponto e o ID do ESP32. Com os dados iniciais, as sugestões são `P-04` e `esp32-p04` para pilha ou `C-02` e `esp32-c02` para esteira. Ambos podem ser personalizados antes de salvar. Use letras sem acento, números, hífen e sublinhado, começando com uma letra ou número. Os códigos dos pontos são convertidos para maiúsculas.
+3. Clique em **Cadastrar ponto**. O ponto aparecerá no painel, nos filtros de histórico e na calibração. Nome e limite continuam editáveis. O código e o vínculo com o dispositivo ficam fixos para preservar o histórico. Cada ESP32 atende um ponto nesta versão.
+4. Para leituras reais, use os valores exibidos de `POINT_ID` e `DEVICE_ID` em `firmware/src/config.h`, respeitando maiúsculas e minúsculas. Configure o endereço do servidor, Wi-Fi e chave de API conforme a seção de hardware e grave a placa. Use o atalho **Calibrar** para ajustar os coeficientes do novo sensor com dados de estufa.
+5. Confira a primeira leitura em **Painel → Hardware**. Sem ela, o ponto mostra **Sem dados**. Para experimentar o cadastro sem placa, escolha **Demonstração**. Esse modo inclui todos os pontos cadastrados e seus limites, sem gravar leituras. O simulador de terminal mantém os três cenários originais.
+
 ### Validação experimental
 
 O erro de cada par é a umidade do sensor menos a da estufa. O relatório informa o erro absoluto médio (MAE), a raiz do erro quadrático médio (RMSE) e o viés médio em pontos percentuais. O R² preditivo é calculado como `1 − soma(erro²) / soma((referência − média das referências)²)`. Pode ser negativo e fica indefinido para referências constantes. Os valores iniciais na aba de ajuste são ilustrativos. Use dados independentes para avaliar o desempenho após a calibração.
@@ -28,7 +36,7 @@ O erro de cada par é a umidade do sensor menos a da estufa. O relatório inform
 ### Acesso e atualização
 
 - Sem senha configurada, as operações administrativas ficam restritas a solicitações com host local. Essa restrição depende do cabeçalho Host e não autentica usuários. Use somente em bancada de confiança.
-- Para exigir autenticação nas alterações de pontos e calibrações, defina `OREMETRIX_ADMIN_PASSWORD` em `.env.local` e reinicie o servidor. O navegador solicitará o usuário `admin` e a senha por HTTP Basic. Use HTTPS fora do computador local. A consulta à chave do firmware continua restrita ao host local e também exige a senha quando configurada. Leituras e histórico do painel continuam públicos na rede. Não exponha o protótipo à internet.
+- Para exigir autenticação no cadastro, na edição de pontos e nas calibrações, defina `OREMETRIX_ADMIN_PASSWORD` em `.env.local` e reinicie o servidor. O navegador solicitará o usuário `admin` e a senha por HTTP Basic. Use HTTPS fora do computador local. A consulta à chave do firmware continua restrita ao host local e também exige a senha quando configurada. Leituras e histórico do painel continuam públicos na rede. Não exponha o protótipo à internet.
 - Na primeira abertura de um banco antigo, o sistema substitui a restrição de alerta único por ponto pela unicidade por ponto e origem. Preserva os registros históricos com suas marcações originais. Não é possível reclassificar com segurança alertas antigos que tenham misturado origens. Antes de atualizar uma bancada em uso, salve uma cópia de segurança consistente do SQLite e evite executar duas versões no mesmo banco.
 
 ---
@@ -198,6 +206,7 @@ A coluna abaixo se refere à chave dos dispositivos. As permissões administrati
 | `GET /api/readings?pointId=&from=&to=&limit=&order=&source=` | Não | Consulta histórico (`source` opcional, `hardware` ou `simulated`, `from`/`to` em epoch ms ou ISO 8601; `limit` 1–10000, padrão 500; `order` `asc` ou `desc`) |
 | `GET /api/config/:deviceId` | Sim | Retorna `{ a, b, limit }` vigentes para o dispositivo |
 | `GET /api/points` | Não | Lista pontos com última leitura, margem (`limit - moisture`), `alertOpen` e `status` |
+| `POST /api/points` | Não | Acesso administrativo. Recebe `id` (até 32 caracteres), `deviceId` (até 64), `name` (até 60), `kind` (`pilha` ou `correia`) e `limit` opcional (maior que 0 e até 100). Retorna `201` com o ponto criado, `409` para código ou dispositivo repetido e `422` para campos inválidos. |
 | `PUT /api/points/:id` | Não | Atualiza `name` e/ou `limit` (padrão `9,0%`) |
 | `POST /api/calibration` | Não | Calcula regressão linear (mín. 3 pares), retorna `a`, `b`, `R²`, `warnings` e salva o registro |
 | `GET /api/calibration?pointId=` | Não | Lista histórico de calibrações |
@@ -235,7 +244,7 @@ Quando faltou especificação explícita, foram adotadas as opções mais simple
 
 ## Verificação
 
-- `npm test` executa 34 testes de API, migração, alertas, calibração, validação e CSV.
+- `npm test` executa 40 testes de cadastro, API, migração, alertas, calibração, validação e CSV.
 - `npm run typecheck` e `npm run build` verificam o TypeScript e a compilação do Next.js.
 - As telas foram verificadas no Chromium em larguras de 320 a 1.366 px. O teste de exportação recuperou as 1.103 leituras de um ponto.
 - `pio run` compilou o firmware para `esp32dev` com Espressif 32 9.0.0 e credenciais de exemplo, com avisos de compilação. Ainda faltam o teste em placa física e a validação com minério real.

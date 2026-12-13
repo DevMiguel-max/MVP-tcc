@@ -77,7 +77,8 @@ interface CalResult {
 export default function CalibracaoPage() {
   const [validate, setValidate] = useState(false);
   const [points, setPoints] = useState<PointOption[]>([]);
-  const [selectedPoint, setSelectedPoint] = useState("P-03");
+  const [selectedPoint, setSelectedPoint] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [pairs, setPairs] = useState<PairInput[]>([
     { raw: "2800", moisture: "6.0" },
     { raw: "2400", moisture: "8.0" },
@@ -89,10 +90,20 @@ export default function CalibracaoPage() {
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
-    fetch("/api/points")
+    const requested = new URLSearchParams(window.location.search).get("pointId");
+    fetch("/api/points", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d) => setPoints(d.points.map((p: any) => ({ id: p.id, name: p.name }))))
-      .catch(() => {});
+      .then(({ points }: { points: PointOption[] }) => {
+        const preferred = requested || "P-03";
+        const match = points.find(p => p.id === preferred);
+        setPoints(points);
+        if (!match && requested) {
+          setLoadError("Ponto não encontrado. Escolha outro ponto de medição.");
+        } else {
+          setSelectedPoint(match?.id ?? points[0]?.id ?? "");
+        }
+      })
+      .catch(() => setLoadError("Falha ao carregar os pontos de medição. Atualize a página."));
   }, []);
 
   // Qualquer edição invalida o resultado anterior (senão o gráfico mostraria uma reta que não bate com os dados).
@@ -123,7 +134,7 @@ export default function CalibracaoPage() {
     const moisture = toNumber(p.moisture);
     return raw !== null && moisture !== null ? [{ raw, moisture }] : [];
   });
-  const canCalculate = validPairs.length >= 3 && validPairs.length === pairs.length;
+  const canCalculate = !!selectedPoint && validPairs.length >= 3 && validPairs.length === pairs.length;
 
   const calculate = async () => {
     setCalculating(true);
@@ -198,15 +209,17 @@ export default function CalibracaoPage() {
             <select
               id="cal-point"
               value={selectedPoint}
-              onChange={(e) => { setSelectedPoint(e.target.value); resetResult(); }}
+              onChange={(e) => { setSelectedPoint(e.target.value); setLoadError(""); resetResult(); }}
               className="bg-navy-700 border border-white/15 rounded-lg px-3 py-2 text-sm text-slate-100 w-full"
             >
+              {!selectedPoint && <option value="" disabled>Selecione um ponto</option>}
               {points.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.id})
                 </option>
               ))}
             </select>
+            {loadError && <p role="alert" className="danger text-sm mt-2">{loadError}</p>}
           </div>
 
           <p className="text-xs text-amber-300 mb-3">Os valores iniciais são exemplos. Substitua pelos dados de estufa antes de aplicar.</p>
@@ -273,7 +286,7 @@ export default function CalibracaoPage() {
             )}
           </div>
 
-          {!canCalculate && (
+          {selectedPoint && !canCalculate && (
             <p className="text-xs text-amber-400 mt-3">Preencha ao menos 3 pares completos para calcular (todos os campos com número).</p>
           )}
 

@@ -1,7 +1,7 @@
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChartNoAxesCombined, ChartSpline } from "lucide-react";
 import type { Dashboard } from "@/lib/dashboard";
-import { colors, fmt, time } from "./PointCard";
+import { seriesColor, fmt, time } from "./PointCard";
 import { SimulatedBadge } from "./SimulatedBadge";
 
 interface Props {
@@ -13,7 +13,9 @@ interface Props {
 }
 
 export function MoistureChart({ data, selected, select, minutes, onMinutes }: Props) {
-  const points = data.points.map((p, i) => ({ ...p, color: colors[i % colors.length] }));
+  const points = data.points.map((p, i) => ({ ...p, color: seriesColor(i) }));
+  const label = (point: typeof points[number]) => points.some(other => other.id !== point.id && other.name === point.name)
+    ? point.name + " · " + point.id : point.name;
   const visible = points.filter(p => !selected || p.id === selected);
   const limits = [...new Set(visible.map(p => p.limit))];
   const values = visible.flatMap(p => p.series.map(r => r.moisture)).concat(limits);
@@ -46,7 +48,7 @@ export function MoistureChart({ data, selected, select, minutes, onMinutes }: Pr
       <div className="legend">
         {points.map(p => <button key={p.id} onClick={() => select(p.id)} aria-pressed={selected === p.id}
           className={selected && selected !== p.id ? "dimmed" : ""}>
-          <i style={{ background: p.color }}/>{p.name}
+          <i style={{ background: p.color }}/>{label(p)}
         </button>)}
         <span><i/>Limite {limits.length === 1 ? fmt(limits[0],1) + "%" : "por ponto"}</span>
         {data.source !== "hardware" && <SimulatedBadge/>}
@@ -63,7 +65,7 @@ export function MoistureChart({ data, selected, select, minutes, onMinutes }: Pr
                 contentStyle={{ background: "#101920", border: "1px solid #35404c", borderRadius: 8, color: "white" }}/>
               {limits.map(y => <ReferenceLine key={y} y={y} stroke="#fb927f" strokeDasharray="6 5"
                 label={limits.length > 1 ? { value: visible.filter(p => p.limit === y).map(p => p.id).join(", "), fill: "#fb927f", position: "insideTopRight" } : undefined}/>)}
-              {visible.map(p => <Line key={p.id} dataKey={p.id} name={p.name} type="linear" stroke={p.color}
+              {visible.map(p => <Line key={p.id} dataKey={p.id} name={label(p)} type="linear" stroke={p.color}
                 connectNulls strokeWidth={2} isAnimationActive={false} dot={p.series.length === 1} activeDot={{ r: 4 }}/>)}
             </LineChart>
           </ResponsiveContainer>}

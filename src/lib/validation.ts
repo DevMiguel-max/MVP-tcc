@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ADC_MAX } from "./defaults";
+import { ADC_MAX, DEFAULT_LIMIT } from "./defaults";
 
 /** Payload enviado pelo firmware (ou simulador) em POST /api/readings. */
 export const readingPayloadSchema = z.object({
@@ -18,11 +18,22 @@ export const readingPayloadSchema = z.object({
 });
 export type ReadingPayload = z.infer<typeof readingPayloadSchema>;
 
-export const pointUpdateSchema = z
-  .object({
-    name: z.string().trim().min(1).max(60).optional(),
-    limit: z.number().finite().gt(0).max(100).optional(),
-  })
+const pointFields = z.object({
+  name: z.string().trim().min(1, "Informe o nome do ponto.").max(60, "Use até 60 caracteres no nome."),
+  limit: z.number().finite().gt(0, "O limite deve ser maior que zero.").max(100, "O limite máximo é 100%."),
+});
+
+const identifier = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/,
+  "Comece com uma letra ou número. Use apenas letras sem acento, números, hífen e sublinhado.");
+
+export const pointCreateSchema = pointFields.extend({
+  id: identifier.max(32).toUpperCase(),
+  kind: z.enum(["pilha", "correia"]),
+  deviceId: identifier.max(64),
+  limit: pointFields.shape.limit.default(DEFAULT_LIMIT),
+}).strict();
+
+export const pointUpdateSchema = pointFields.partial()
   .refine((v) => v.name !== undefined || v.limit !== undefined, {
     message: "Informe name e/ou limit.",
   });

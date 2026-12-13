@@ -5,7 +5,8 @@ import { StatusDot } from "./StatusDot";
 import { Equipment } from "./Equipment";
 import { SimulatedBadge } from "./SimulatedBadge";
 
-export const colors = ["#4ee4bc", "#65b6ff", "#c2a0ff"];
+const colors = ["#4ee4bc", "#65b6ff", "#c2a0ff", "#ffbf69", "#ff8fab", "#b6df68"];
+export const seriesColor = (i: number) => colors[i] ?? `hsl(${Math.round(i * 137.508) % 360} 75% 70%)`;
 export const fmt = (value: number, digits = 2) =>
   value.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const time = (ts: number) => new Date(ts).toLocaleTimeString("pt-BR");
@@ -18,7 +19,7 @@ export function PointCard({ point: p, index, offline, selected, select }: {
   const old = offline || p.stale;
   return (
     <button className="card station" aria-pressed={selected} onClick={select}
-      style={{ "--series": colors[index % colors.length] } as CSSProperties}
+      style={{ "--series": seriesColor(index) } as CSSProperties}
       title={selected ? "Mostrar todos os pontos no gráfico" : "Isolar este ponto no gráfico"}>
       <span className="station-title">
         <b>{p.name}</b><span className="station-id">{p.id}</span><StatusDot point={p} offline={offline}/>

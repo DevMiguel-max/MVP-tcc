@@ -1,3 +1,4 @@
+import { DEFAULT_CAL } from "./defaults";
 import type { Alert, CalibrationPair, CalibrationRecord, Db, Point, PointKind, Reading } from "./types";
 
 /* ---------- utilitários ---------- */
@@ -74,6 +75,22 @@ export function getPoint(db: Db, id: string): Point | null {
 export function getPointByDevice(db: Db, deviceId: string): Point | null {
   const row = db.prepare("SELECT * FROM points WHERE device_id = ?").get(deviceId) as PointRow | undefined;
   return row ? toPoint(row) : null;
+}
+
+/** Reserva os dois identificadores juntos, inclusive se dois operadores salvarem ao mesmo tempo. */
+export function createPoint(db: Db, p: Pick<Point, "id" | "name" | "kind" | "deviceId" | "limit">) {
+  return withTransaction(db, () => {
+    if (db.prepare("SELECT 1 FROM points WHERE id = ? COLLATE NOCASE").get(p.id)) {
+      return { conflict: "id" } as const;
+    }
+    if (db.prepare("SELECT 1 FROM points WHERE device_id = ? COLLATE NOCASE").get(p.deviceId)) {
+      return { conflict: "deviceId" } as const;
+    }
+    db.prepare(
+      "INSERT INTO points (id, name, kind, device_id, limit_pct, cal_a, cal_b) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(p.id, p.name, p.kind, p.deviceId, p.limit, DEFAULT_CAL.a, DEFAULT_CAL.b);
+    return { point: getPoint(db, p.id)! };
+  });
 }
 
 export function updatePoint(db: Db, id: string, patch: { name?: string; limit?: number }): Point | null {

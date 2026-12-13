@@ -1,7 +1,6 @@
 import { computeStatus } from "./alert-engine";
-import { CONSECUTIVE_READINGS, DEFAULT_LIMIT } from "./defaults";
+import { CONSECUTIVE_READINGS } from "./defaults";
 import { getOpenAlert, lastReadings, listAlerts, listPoints, queryReadings } from "./repo";
-import { EXAMPLE_POINTS } from "./schema";
 import type { Alert, Db, Point, Reading } from "./types";
 
 export type Source = "hardware" | "simulated" | "demo";
@@ -38,23 +37,23 @@ function station(p: Station, latest: Sample | null, samples: Sample[], open: boo
 }
 
 // Cenário didático independente. Nunca recebe credenciais, grava leituras ou aplica calibrações.
-function demonstration(now: number, from: number) {
+function demonstration(stations: Station[], now: number, from: number) {
   const alerts: Alert[] = [];
-  const points = EXAMPLE_POINTS.map((p, i) => {
+  const points = stations.map((p, i) => {
     const samples: Sample[] = [];
-    const limit = DEFAULT_LIMIT;
+    const { limit } = p;
     let active: Alert | null = null;
     let streak = 0;
     const tick = Math.floor(now / 5000);
     for (let t = tick - 780; t <= tick; t++) {
       const wave = Math.sin(t * .39 + i) * .16 + Math.sin(t * 1.7 + i) * .105;
-      const moisture = [
-        7.1 + Math.cos(t * .18) * .35 + wave,
-        8.54 + Math.sin(t * .14) * .98 + wave,
-        7.83 + Math.sin(t * .27) * .33 + wave * 1.7,
-      ][i];
+      const moisture = p.kind === "correia"
+        ? 7.83 + Math.sin(t * .27 + i - 2) * .33 + wave * 1.7
+        : p.id === "P-03"
+          ? 8.54 + Math.sin(t * .14) * .98 + wave
+          : 7.1 + Math.cos(t * .18 + i) * .35 + wave;
       const ts = t * 5000;
-      if (ts >= from) samples.push({ ts, receivedAt: ts, moisture, simulated: true, tempC: 26 + i + wave });
+      if (ts >= from) samples.push({ ts, receivedAt: ts, moisture, simulated: true, tempC: 26 + i % 5 + wave });
       streak = (active ? moisture <= limit : moisture > limit) ? streak + 1 : 0;
       if (streak === CONSECUTIVE_READINGS) {
         if (active) {
@@ -67,7 +66,7 @@ function demonstration(now: number, from: number) {
         streak = 0;
       }
     }
-    return station({ ...p, limit }, samples.at(-1) ?? null, samples, !!active, now);
+    return station(p, samples.at(-1) ?? null, samples, !!active, now);
   });
   return { points, alerts: alerts.sort((a, b) => b.createdAt - a.createdAt).slice(0, 12) };
 }
@@ -80,7 +79,7 @@ export function dashboard(db: Db, requested: Source | "auto", minutes: number, n
   const source: Source = requested !== "auto" ? requested
     : !hardwareAlerts && !hasData(false) && hasData(true) ? "simulated" : "hardware";
   const base = { source, now, from, hardwareAlerts };
-  if (source === "demo") return { ...base, ...demonstration(now, from) };
+  if (source === "demo") return { ...base, ...demonstration(stations, now, from) };
   const simulated = source === "simulated";
   const points = stations.map(p => {
     const rows = queryReadings(db, { pointId: p.id, from, simulated, limit: 10000, order: "asc" });

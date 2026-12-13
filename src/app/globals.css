@@ -66,7 +66,7 @@ nav a:hover, .clock button:hover, .switches button:hover { color: white; backgro
 .station[aria-pressed=true] { border-color: var(--series); }
 .station-title { gap: 10px; flex-wrap: wrap; }
 .station-title b { font: 650 18px "Space Grotesk Variable",sans-serif; letter-spacing: -.02em; overflow-wrap: anywhere; }
-.station-id { color: var(--series); font: 550 11px "Inter Variable",sans-serif; padding: 4px 6px; border-radius: 5px; background: color-mix(in srgb, var(--series) 10%, transparent); white-space: nowrap; }
+.station-id { color: var(--series); font: 550 11px "Inter Variable",sans-serif; padding: 4px 6px; border-radius: 5px; background: color-mix(in srgb, var(--series) 10%, transparent); overflow-wrap: anywhere; }
 .state { color: #adc0ce; margin-left: auto; font-size: 12px; font-weight: 550; gap: 7px; flex-shrink: 0; }
 .state i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px color-mix(in srgb,currentColor 40%,transparent); }
 .normal, .state.ok { color: var(--green); }
@@ -90,7 +90,7 @@ nav a:hover, .clock button:hover, .switches button:hover { color: white; backgro
 .switches { display: flex; padding: 3px; border-radius: 9px; background: #0b131a; }
 .switches button { padding: 6px 12px; color: var(--muted); font-size: 12px; border-radius: 6px; }
 .legend { gap: 10px 18px; margin: 19px 0; flex-wrap: wrap; }
-.legend button, .legend span { gap: 7px; font-size: 12px; }
+.legend button, .legend span { gap: 7px; font-size: 12px; max-width: 100%; overflow-wrap: anywhere; }
 .legend .badge-simulated { font-size: 10px; }
 .legend i { width: 9px; height: 9px; border-radius: 50%; }
 .legend span i { width: 17px; height: 0; border-top: 2px dashed #fb927f; border-radius: 0; }
@@ -172,4 +172,67 @@ nav a:hover, .clock button:hover, .switches button:hover { color: white; backgro
     color: #111; background: white; border-color: #bbb;
   }
   .validation .card { margin-bottom: 1rem; }
+}
+
+/* Cadastro de pontos */
+.point-primary, .point-save {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  border-radius: 8px;
+  font-weight: 600;
+  padding: 10px 16px;
+}
+.point-primary { background: var(--green); color: #081e19; }
+.point-primary:hover { background: #80efcb; }
+.point-save { color: var(--green); border: 1px solid #345a50; height: 40px; }
+.point-save:hover { background: #17352f; }
+.point-settings button:disabled { opacity: .65; }
+.new-point, .point-confirmation {
+  border-radius: 12px;
+  background: #0e1921;
+  border: 1px solid #30434e;
+  padding: 20px;
+  margin-top: 20px;
+}
+.new-point fieldset { min-width: 0; }
+.point-fields, .point-row {
+  display: grid;
+  gap: 16px;
+  align-items: end;
+  grid-template-columns: 1fr 1.2fr 160px 1fr 1fr;
+}
+.point-row {
+  grid-template-columns: minmax(0,1fr) minmax(0,1.2fr) 120px 94px;
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 18px;
+}
+.point-identity { align-self: center; display: flex; gap: 12px; align-items: center; font-size: 14px; overflow-wrap: anywhere; }
+.point-identity span { display: block; margin-top: 4px; color: var(--muted); font: 12px monospace; }
+.point-settings label, .point-settings .field-title { font-size: 12px; color: var(--muted); display: block; min-width: 0; }
+.point-settings input, .point-settings .switches {
+  width: 100%; margin-top: 6px; border-radius: 8px; border: 1px solid #30404d;
+  font-size: 14px; color: #f1f5f9; background: #0b131a; height: 40px;
+}
+.point-settings input { padding: 8px 12px; }
+.point-settings .switches button { display: flex; gap: 6px; align-items: center; justify-content: center; flex: 1; padding-inline: 7px; }
+.point-confirmation { display: grid; gap: 10px; color: #c4d2dc; background: #10252a; border-color: #285049; font-size: 14px; overflow-wrap: anywhere; }
+.point-confirmation > code { background: #0b161c; padding: 10px 14px; border-radius: 6px; width: fit-content; max-width: 100%; font-size: 13px; }
+@media(max-width: 1160px) {
+  .point-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .point-fields > div { grid-column: 1 / -1; max-width: 260px; }
+}
+@media(max-width: 740px) {
+  .point-row { grid-template-columns: minmax(0,1fr) 90px; gap: 12px; }
+  .point-identity { grid-column: 1 / -1; }
+  .point-save { grid-column: 1 / -1; }
+  .new-point, .point-confirmation { padding: 15px; }
+}
+@media(max-width: 530px) {
+  .point-fields { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .point-fields > div { max-width: none; }
+  .point-primary, .point-save { padding-inline: 12px; }
 }
