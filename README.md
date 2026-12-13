@@ -6,6 +6,10 @@
 
 Protótipo de TCC para acompanhar a umidade de minério de ferro em pilhas e correias. Combina um painel Next.js, SQLite e firmware ESP32. A relação entre a leitura capacitiva e a umidade precisa de validação em estufa para cada aplicação. O projeto ainda não foi homologado para controle industrial.
 
+![Monitoramento de duas pilhas e uma correia com gráfico de umidade e alertas recentes](docs/imagens/painel.png)
+
+*Painel em modo de demonstração. As leituras e os alertas são simulados.*
+
 ## Iniciar uma bancada nova
 
 Use Node.js 24 e npm. O SQLite usa um módulo nativo e pode exigir ferramentas de compilação na ausência de binário compatível. Instale também as dependências de desenvolvimento para usar os utilitários de terminal.
@@ -75,6 +79,10 @@ Os alertas usam as últimas três leituras da mesma origem e ponto. Três valore
 
 ## Cadastrar uma pilha ou esteira
 
+![Formulário de cadastro com o código da esteira e o identificador do ESP32](docs/imagens/cadastro.png)
+
+*Exemplo de cadastro da esteira C-02 com limite de umidade de 9%.*
+
 1. Acesse **Configurações → Novo ponto** com acesso administrativo. Escolha **Pilha** ou **Esteira**, dê um nome ao ponto e informe o limite de umidade. O valor sugerido de 9% é ilustrativo.
 2. Confira o código do ponto e o ID do ESP32. Com os dados iniciais, as sugestões são `P-04` e `esp32-p04` para pilha ou `C-02` e `esp32-c02` para esteira. Ambos podem ser personalizados antes de salvar. Use letras sem acento, números, hífen e sublinhado, começando com uma letra ou número. Os códigos dos pontos são convertidos para maiúsculas.
 3. Clique em **Cadastrar ponto**. O ponto aparecerá no painel, nos filtros de histórico e na calibração. Nome e limite continuam editáveis. O código e o vínculo com o dispositivo ficam fixos para preservar o histórico. Cada ESP32 atende um ponto nesta versão.
@@ -127,6 +135,10 @@ O firmware usa a mediana de 15 amostras do ADC e média móvel exponencial com f
 Após ligar, o ESP32 aguarda o relógio e a primeira configuração HTTPS válida. Até lá, descarta as amostras locais. Depois consulta os coeficientes a cada 60 segundos, com intervalo nominal de coleta de 5 segundos. O tempo das operações de rede pode atrasar a coleta. A fila em RAM comporta 20 leituras e descarta a mais antiga quando cheia. Reiniciar a placa apaga essa fila. Cada repetição conserva o mesmo `sampleId`, evitando contagem dupla quando a resposta se perde.
 
 ## Calibrar e verificar a precisão
+
+![Tela de calibração com cinco pares de exemplo, gráfico de dispersão e reta ajustada](docs/imagens/calibracao.png)
+
+*Os cinco pares de valores são fictícios e ilustram o cálculo da regressão. O R² exibido não comprova a precisão do sensor em campo.*
 
 1. Separe amostras na faixa de trabalho. Para cada uma, registre a leitura bruta estabilizada e a umidade obtida em estufa pelo método adotado pelo laboratório.
 2. Em **Calibração**, selecione o ponto e insira pelo menos três pares. Prefira cinco ou mais distribuídos pela faixa. Os coeficientes iniciais `a = -0,005` e `b = 20` são ilustrativos.
