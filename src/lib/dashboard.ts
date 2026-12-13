@@ -4,8 +4,8 @@ import { getOpenAlert, lastReadings, listAlerts, listPoints, queryReadings } fro
 import type { Alert, Db, Point, Reading } from "./types";
 
 export type Source = "hardware" | "simulated" | "demo";
-type Station = Pick<Point, "name" | "id" | "kind" | "limit">;
-type Sample = Pick<Reading, "ts" | "receivedAt" | "moisture" | "tempC" | "simulated">;
+type Station = Pick<Point, "name" | "id" | "kind" | "limit" | "calibratedAt" | "r2" | "a" | "b">;
+type Sample = Pick<Reading, "ts" | "receivedAt" | "moisture" | "tempC" | "simulated"> & { raw?: number };
 const STALE_MS = 15000;
 
 // Preserva os extremos ao reduzir as séries para a tela. O CSV mantém todos os pontos.
@@ -28,9 +28,12 @@ function series(samples: Sample[]) {
 
 function station(p: Station, latest: Sample | null, samples: Sample[], open: boolean, now: number) {
   const stale = !!latest && now - Math.min(latest.receivedAt, latest.ts) > STALE_MS;
+  const expected = latest?.raw === undefined ? null : Math.max(0, Math.min(100, p.a * latest.raw + p.b));
   const status = computeStatus({ limit: p.limit, moisture: latest?.moisture ?? null, alertOpen: open });
   return {
     id: p.id, name: p.name, kind: p.kind, limit: p.limit, latest, stale, open,
+    provisional: !!latest && !latest.simulated && (!p.calibratedAt || p.r2 === null || p.r2 < 0.95 ||
+      p.a >= 0 || latest.ts < p.calibratedAt || expected === null || Math.abs(expected - latest.moisture) > 0.05),
     recovering: !!latest && open && latest.moisture <= p.limit,
     status, series: series(samples),
   };

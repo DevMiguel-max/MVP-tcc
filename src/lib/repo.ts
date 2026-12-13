@@ -15,23 +15,9 @@ export function withTransaction<T>(db: Db, fn: () => T): T {
   }
 }
 
-/* ---------- configurações ---------- */
-
-export function getSetting(db: Db, key: string): string | null {
-  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
-  return row ? row.value : null;
-}
-
-export function setSetting(db: Db, key: string, value: string): void {
-  db.prepare(
-    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-  ).run(key, value);
-}
-
-export function getApiKey(db: Db): string {
-  const key = getSetting(db, "api_key");
-  if (!key) throw new Error("Chave de API não inicializada (initDatabase não foi executado).");
-  return key;
+export function audit(db: Db, actor: string, action: string, target: string) {
+  db.prepare("INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)")
+    .run(Date.now(), actor, action, target);
 }
 
 /* ---------- pontos ---------- */
@@ -78,7 +64,7 @@ export function getPointByDevice(db: Db, deviceId: string): Point | null {
 }
 
 /** Reserva os dois identificadores juntos, inclusive se dois operadores salvarem ao mesmo tempo. */
-export function createPoint(db: Db, p: Pick<Point, "id" | "name" | "kind" | "deviceId" | "limit">) {
+export function createPoint(db: Db, p: Pick<Point, "id" | "name" | "kind" | "deviceId" | "limit">, actor = "sistema") {
   return withTransaction(db, () => {
     if (db.prepare("SELECT 1 FROM points WHERE id = ? COLLATE NOCASE").get(p.id)) {
       return { conflict: "id" } as const;
@@ -89,6 +75,7 @@ export function createPoint(db: Db, p: Pick<Point, "id" | "name" | "kind" | "dev
     db.prepare(
       "INSERT INTO points (id, name, kind, device_id, limit_pct, cal_a, cal_b) VALUES (?, ?, ?, ?, ?, ?, ?)",
     ).run(p.id, p.name, p.kind, p.deviceId, p.limit, DEFAULT_CAL.a, DEFAULT_CAL.b);
+    audit(db, actor, "Ponto criado", p.id + " · " + p.deviceId);
     return { point: getPoint(db, p.id)! };
   });
 }
@@ -336,7 +323,7 @@ export function listCalibrations(db: Db, q: { pointId?: string; limit: number })
 }
 
 /** Grava a calibração no ponto (a, b, R²) e marca o registro como aplicado. */
-export function applyCalibrationToPoint(db: Db, cal: CalibrationRecord, now: number): void {
+export function applyCalibrationToPoint(db: Db, cal: CalibrationRecord, now: number, actor = "sistema", force = false): void {
   withTransaction(db, () => {
     db.prepare("UPDATE points SET cal_a = ?, cal_b = ?, cal_r2 = ?, cal_updated_at = ? WHERE id = ?").run(
       cal.a,
@@ -346,5 +333,6 @@ export function applyCalibrationToPoint(db: Db, cal: CalibrationRecord, now: num
       cal.pointId,
     );
     db.prepare("UPDATE calibrations SET applied_at = ? WHERE id = ?").run(now, cal.id);
+    audit(db, actor, force ? "Calibração forçada" : "Calibração aplicada", cal.pointId + " #" + cal.id);
   });
 }

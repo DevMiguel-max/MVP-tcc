@@ -3,6 +3,7 @@ import { ADC_MAX, DEFAULT_LIMIT } from "./defaults";
 
 /** Payload enviado pelo firmware (ou simulador) em POST /api/readings. */
 export const readingPayloadSchema = z.object({
+  sampleId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   deviceId: z.string().trim().min(1).max(64),
   pointId: z.string().trim().min(1).max(32),
   /** leitura bruta JÁ FILTRADA (mediana + média móvel exponencial), em contagens do ADC */
@@ -10,7 +11,7 @@ export const readingPayloadSchema = z.object({
   /** °C; null/ausente quando o DS18B20 não responde */
   tempC: z.number().finite().min(-55).max(125).nullish(),
   /** umidade % calculada no dispositivo com a calibração vigente */
-  moisture: z.number().finite().min(-10).max(100),
+  moisture: z.number().finite().min(0).max(100),
   /** epoch em milissegundos */
   ts: z.number().int().nonnegative(),
   /** true somente para dados do simulador — vira a etiqueta "SIMULADO" na interface */

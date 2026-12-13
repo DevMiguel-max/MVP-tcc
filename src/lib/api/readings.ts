@@ -1,6 +1,7 @@
+import { credential } from "../security";
 import { exportCsv } from "../csv";
 import { evaluateAlert } from "../alert-engine";
-import { fail, guard, issuesOf, json, parseInstant, readJson, requireApiKey } from "../http";
+import { fail, guard, issuesOf, json, parseInstant, readJson } from "../http";
 import { getPoint, insertReading, queryReadings, withTransaction } from "../repo";
 import type { Db } from "../types";
 import { readingPayloadSchema } from "../validation";
@@ -17,8 +18,8 @@ export function normalizeTs(ts: number, now: number): { ts: number; source: "dis
 
 export function postReading(req: Request, db: Db, now: number = Date.now()): Promise<Response> {
   return guard(async () => {
-    const denied = requireApiKey(req, db);
-    if (denied) return denied;
+    const key = credential(req, db);
+    if (!key) return fail(401, "chave_invalida", "Credencial inválida ou ausente.");
 
     const body = await readJson(req);
     if (!body.ok) return body.res;
@@ -27,6 +28,9 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
     if (!parsed.success) return fail(422, "payload_invalido", "Payload inválido.", issuesOf(parsed.error));
     const p = parsed.data;
 
+    if (key.simulated !== p.simulated || (!key.simulated && key.deviceId !== p.deviceId))
+      return fail(403, "sem_permissao", "Origem ou dispositivo não autorizado.");
+
     const point = getPoint(db, p.pointId);
     if (!point) return fail(404, "ponto_desconhecido", `O ponto ${p.pointId} não existe.`);
     if (point.deviceId !== p.deviceId) {
@@ -34,7 +38,14 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
     }
 
     const { ts, source } = normalizeTs(p.ts, now);
-    const result = withTransaction(db, () => {
+    return withTransaction(db, () => {
+      // A chave pode ter sido revogada durante a leitura do corpo.
+      if (!credential(req, db)) return fail(401, "chave_invalida", "Credencial expirada.");
+      if (p.sampleId && !p.simulated) {
+        const previous = db.prepare("SELECT reading_id FROM receipts WHERE device_id=? AND sample_id=?")
+          .get(p.deviceId, p.sampleId) as { reading_id: number } | undefined;
+        if (previous) return json({ ok: true, id: previous.reading_id, duplicate: true });
+      }
       const id = insertReading(db, {
         pointId: point.id,
         deviceId: p.deviceId,
@@ -45,10 +56,10 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
         moisture: p.moisture,
         simulated: p.simulated,
       });
-      return { id, alert: evaluateAlert(db, point, p.simulated) };
+      if (p.sampleId && !p.simulated)
+        db.prepare("INSERT INTO receipts VALUES (?, ?, ?)").run(p.deviceId, p.sampleId, id);
+      return json({ ok: true, id, ts, tsSource: source, alert: evaluateAlert(db, point, p.simulated) }, 201);
     });
-
-    return json({ ok: true, id: result.id, ts, tsSource: source, alert: result.alert }, 201);
   });
 }
 

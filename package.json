@@ -7,26 +7,30 @@
     "node": ">=20.9"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 127.0.0.1",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H 127.0.0.1",
     "sim": "tsx scripts/simulator.ts",
     "sim:alert": "tsx scripts/simulator.ts --scenario=alert",
     "sim:fast": "tsx scripts/simulator.ts --fast",
     "test": "tsx --test \"tests/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "db:seed": "tsx scripts/seed.ts"
+    "db:seed": "tsx scripts/seed.ts",
+    "user": "tsx scripts/user.ts",
+    "backup": "tsx scripts/backup.ts",
+    "start:https": "node scripts/https.mjs",
+    "restore": "tsx scripts/restore.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/space-grotesk": "^5.3.1",
     "better-sqlite3": "^11.0.0 || ^12.0.0",
     "lucide-react": "^0.468.0",
-    "next": "^15.1.0",
+    "next": "16.5.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^2.15.4",
-    "zod": "^3.25.0"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.11",
@@ -41,6 +45,6 @@
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
-    "esbuild@0.21.5": true
+    "better-sqlite3@12.11.1": true
   }
 }

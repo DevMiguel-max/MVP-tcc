@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/space-grotesk";
 import "./globals.css";
-import { Navbar } from "@/components/Navbar";
+import { AccessGate } from "@/components/AccessGate";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "OREMETRIX",
@@ -14,8 +16,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="pt-BR">
       <body>
-        <Navbar />
-        <main className="shell page-content">{children}</main>
+        <AccessGate>{children}</AccessGate>
       </body>
     </html>
   );

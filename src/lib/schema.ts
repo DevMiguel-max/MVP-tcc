@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { withTransaction } from "./repo";
 import type { Db, PointKind } from "./types";
 import { DEFAULT_CAL, DEFAULT_LIMIT } from "./defaults";
 
@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS readings (
 CREATE INDEX IF NOT EXISTS idx_readings_point_ts ON readings(point_id, ts);
 CREATE INDEX IF NOT EXISTS idx_readings_source_ts ON readings(point_id, simulated, ts);
 CREATE INDEX IF NOT EXISTS idx_readings_ts ON readings(ts);
+CREATE INDEX IF NOT EXISTS idx_readings_simulator ON readings(id) WHERE simulated=1;
 
 CREATE TABLE IF NOT EXISTS alerts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,6 +60,46 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS users (
+  username TEXT PRIMARY KEY,
+  role TEXT NOT NULL CHECK (role IN ('admin','operador','visualizador')),
+  salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  hash TEXT PRIMARY KEY,
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS attempts (
+  subject TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS device_keys (
+  device_id TEXT PRIMARY KEY REFERENCES points(device_id),
+  hash TEXT UNIQUE NOT NULL,
+  issued_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS simulator (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  hash TEXT NOT NULL,
+  expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS receipts (
+  device_id TEXT NOT NULL,
+  sample_id TEXT NOT NULL,
+  reading_id INTEGER NOT NULL REFERENCES readings(id) ON DELETE CASCADE,
+  PRIMARY KEY (device_id, sample_id)
+);
+DELETE FROM settings WHERE key = 'api_key';
 `;
 
 export const EXAMPLE_POINTS: { id: string; name: string; kind: PointKind; deviceId: string }[] = [
@@ -67,20 +108,16 @@ export const EXAMPLE_POINTS: { id: string; name: string; kind: PointKind; device
   { id: "C-01", name: "Correia 1", kind: "correia", deviceId: "esp32-c01" },
 ];
 
-/** Cria as tabelas, os 3 pontos de exemplo e a chave de API (se ainda não existirem). */
+/** Migração atômica. A credencial global antiga perde a validade. */
 export function initDatabase(db: Db): void {
-  db.exec(SCHEMA_SQL);
-
-  const insertPoint = db.prepare(
-    `INSERT OR IGNORE INTO points (id, name, kind, device_id, limit_pct, cal_a, cal_b)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  );
-  for (const p of EXAMPLE_POINTS) {
-    insertPoint.run(p.id, p.name, p.kind, p.deviceId, DEFAULT_LIMIT, DEFAULT_CAL.a, DEFAULT_CAL.b);
-  }
-
-  // Chave aleatória gerada na 1ª execução, guardada só no banco local (nunca no repositório).
-  db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('api_key', ?)").run(
-    randomBytes(24).toString("hex"),
-  );
+  withTransaction(db, () => {
+    db.exec(SCHEMA_SQL);
+    const insert = db.prepare(
+      `INSERT OR IGNORE INTO points (id, name, kind, device_id, limit_pct, cal_a, cal_b)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const p of EXAMPLE_POINTS) {
+      insert.run(p.id, p.name, p.kind, p.deviceId, DEFAULT_LIMIT, DEFAULT_CAL.a, DEFAULT_CAL.b);
+    }
+  });
 }

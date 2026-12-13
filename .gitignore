@@ -12,3 +12,9 @@ data/
 firmware/include/secrets.h
 .pio/
 .DS_Store
+*.pem
+*.key
+*.pfx
+*.p12
+backups/
+*.db-journal

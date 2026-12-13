@@ -64,6 +64,7 @@ export function fitLinear(pairs: CalibrationPair[]): CalibrationFit {
   }
   const r2 = Math.min(1, Math.max(0, 1 - ssRes / syy));
 
+  if (![a, b, r2].every(Number.isFinite)) throw new CalibrationError("Ajuste inválido. Confira a variação das amostras.");
   const warnings: string[] = [];
   if (r2 < 0.95) {
     warnings.push(`R² baixo (${r2.toFixed(3)}): o ajuste linear está fraco. Revise as amostras ou refaça as leituras.`);

@@ -3,7 +3,7 @@
  *  OREMETRIX — Firmware do sensor de umidade (ESP32)
  *
  *  Lê o sensor capacitivo (ADC) e o DS18B20, filtra, aplica
- *  a calibração linear e envia por HTTP POST a cada 5 s.
+ *  a calibração linear e envia por HTTPS (intervalo nominal de 5 s).
  * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  */
 
@@ -12,6 +12,8 @@
 #include <sys/time.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <NetworkClientSecure.h>
+#include <esp_random.h>
 #include <Preferences.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -45,7 +47,7 @@ struct QueuedReading {
   float tempC;
   float moisture;
   uint64_t ts;   // epoch em ms: precisa de 64 bits (unsigned long tem 32 bits no ESP32)
-  bool valid;
+  char sampleId[33];
 };
 QueuedReading offlineQueue[QUEUE_MAX_SIZE];
 int queueHead = 0;
@@ -55,6 +57,7 @@ unsigned long lastSendMs = 0;
 unsigned long lastWifiAttemptMs = 0;
 const unsigned long WIFI_RETRY_INTERVAL = 10000; // tenta reconectar a cada 10 s sem travar as leituras
 unsigned long lastConfigFetchMs = 0;
+bool configReady = false;
 const unsigned long CONFIG_FETCH_INTERVAL = 60000; // busca config a cada 60 s
 
 // ── Filtragem ────────────────────────────────────────────────
@@ -112,21 +115,22 @@ float readTemperature() {
 void connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) return;
 
-  Serial.printf("[wifi] Conectando a %s...\n", WIFI_SSID);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
 
-  int attempts = 0;
-  while (WiFi.status() != WL_CONNECTED && attempts < 20) {
-    delay(500);
-    Serial.print(".");
-    attempts++;
-  }
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("\n[wifi] Conectado! IP: %s\n", WiFi.localIP().toString().c_str());
-  } else {
-    Serial.println("\n[wifi] Falha na conexão. Tentará novamente.");
-  }
+bool beginSecure(HTTPClient &http, NetworkClientSecure &client, const String &url) {
+  if (!url.startsWith("https://") || strlen(API_KEY) != 47 || time(nullptr) < 1700000000L ||
+      strlen(SERVER_CA) < 64) return false;
+  client.setCACert(SERVER_CA);
+  client.setHandshakeTimeout(6);
+  if (!http.begin(client, url)) return false;
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  http.setConnectTimeout(3000);
+  http.setTimeout(5000);
+  http.addHeader("x-api-key", API_KEY);
+  return true;
 }
 
 // ── Fila offline ─────────────────────────────────────────────
@@ -138,17 +142,17 @@ void enqueue(float raw, float tempC, float moisture, uint64_t ts) {
     queueCount--;
   }
   int idx = (queueHead + queueCount) % QUEUE_MAX_SIZE;
-  offlineQueue[idx] = { raw, tempC, moisture, ts, true };
+  QueuedReading &q = offlineQueue[idx];
+  q = { raw, tempC, moisture, ts, {} };
+  for (int i = 0; i < 4; i++) {
+    snprintf(q.sampleId + i * 8, 9, "%08lx", (unsigned long)esp_random());
+  }
   queueCount++;
 }
 
-bool dequeue(QueuedReading &out) {
-  if (queueCount == 0) return false;
-  out = offlineQueue[queueHead];
-  offlineQueue[queueHead].valid = false;
+void dequeue() {
   queueHead = (queueHead + 1) % QUEUE_MAX_SIZE;
   queueCount--;
-  return true;
 }
 
 // ── HTTP ─────────────────────────────────────────────────────
@@ -156,16 +160,15 @@ bool dequeue(QueuedReading &out) {
 /**
  * Envia uma leitura ao backend. Retorna true se HTTP 2xx.
  */
-bool sendReading(float raw, float tempC, float moisture, uint64_t ts) {
+bool sendReading(const QueuedReading &q) {
+  const float raw = q.raw, tempC = q.tempC, moisture = q.moisture;
   if (WiFi.status() != WL_CONNECTED) return false;
 
+  NetworkClientSecure client;
   HTTPClient http;
   String url = String(SERVER_URL) + "/api/readings";
-  http.begin(url);
-  http.setConnectTimeout(3000);
-  http.setTimeout(5000);
+  if (!beginSecure(http, client, url)) return false;
   http.addHeader("Content-Type", "application/json");
-  http.addHeader("x-api-key", API_KEY);
 
   JsonDocument doc;
   doc["deviceId"] = DEVICE_ID;
@@ -173,7 +176,8 @@ bool sendReading(float raw, float tempC, float moisture, uint64_t ts) {
   doc["raw"] = raw;
   if (!isnan(tempC)) doc["tempC"] = tempC;
   doc["moisture"] = moisture;
-  doc["ts"] = ts;
+  doc["ts"] = q.ts;
+  doc["sampleId"] = q.sampleId;
 
   String body;
   serializeJson(doc, body);
@@ -198,18 +202,21 @@ bool sendReading(float raw, float tempC, float moisture, uint64_t ts) {
 void fetchConfig() {
   if (WiFi.status() != WL_CONNECTED) return;
 
+  NetworkClientSecure client;
   HTTPClient http;
   String url = String(SERVER_URL) + "/api/config/" + DEVICE_ID;
-  http.begin(url);
-  http.setConnectTimeout(3000);
-  http.setTimeout(5000);
-  http.addHeader("x-api-key", API_KEY);
+  if (!beginSecure(http, client, url)) {
+    Serial.println("[cfg] Confira a URL HTTPS, a chave, o certificado e o relógio.");
+    return;
+  }
 
   int code = http.GET();
   if (code == 200) {
     JsonDocument doc;
-    DeserializationError err = deserializeJson(doc, http.getStream());
-    if (!err) {
+    DeserializationError err = deserializeJson(doc, http.getString());
+    if (!err && doc["a"].is<float>() && doc["b"].is<float>() &&
+        isfinite(doc["a"].as<float>()) && isfinite(doc["b"].as<float>())) {
+      configReady = true;
       float newA = doc["a"].as<float>();
       float newB = doc["b"].as<float>();
       if (newA != calA || newB != calB) {
@@ -255,11 +262,10 @@ void setup() {
   // Wi-Fi
   connectWiFi();
 
-  // Relógio (NTP): sem isso o timestamp das leituras seria inválido (o servidor usaria o próprio horário).
+  // O relógio permite verificar a validade do certificado e datar as leituras.
   configTime(0, 0, "pool.ntp.org", "time.google.com");
 
-  // Buscar config na inicialização
-  fetchConfig();
+  // O loop aguarda Wi-Fi e sincronização do relógio antes da primeira conexão TLS.
 }
 
 // ── Loop ─────────────────────────────────────────────────────
@@ -270,11 +276,13 @@ void loop() {
   // Reconexão não bloqueante: se o Wi-Fi cair, as leituras continuam e vão para a fila.
   if (WiFi.status() != WL_CONNECTED && now - lastWifiAttemptMs >= WIFI_RETRY_INTERVAL) {
     lastWifiAttemptMs = now;
-    connectWiFi();
+    WiFi.reconnect();
   }
 
   // Busca config periodicamente
-  if (now - lastConfigFetchMs >= CONFIG_FETCH_INTERVAL) {
+  const bool clockReady = time(nullptr) > 1700000000L;
+  if (clockReady && WiFi.status() == WL_CONNECTED &&
+      (lastConfigFetchMs == 0 || now - lastConfigFetchMs >= (configReady ? CONFIG_FETCH_INTERVAL : 10000))) {
     fetchConfig();
     lastConfigFetchMs = now;
   }
@@ -296,7 +304,11 @@ void loop() {
     // 4. Temperatura
     float tempC = readTemperature();
 
-    // 5. Timestamp em epoch ms (64 bits). Sem NTP sincronizado envia 0 e o servidor usa o próprio horário.
+    // Não atribua o horário da reconexão a uma amostra sem hora conhecida.
+    if (!clockReady || !configReady) {
+      Serial.println("[leitura] Aguardando hora e configuração do servidor. Amostra local descartada.");
+      return;
+    }
     struct timeval tv;
     gettimeofday(&tv, NULL);
     uint64_t tsMs = (tv.tv_sec > 1700000000L)
@@ -306,23 +318,12 @@ void loop() {
     Serial.printf("[leitura] raw=%.1f filtrada=%.1f moisture=%.2f%% temp=%.1f°C\n",
                   rawMedian, rawFiltered, moisture, tempC);
 
-    // 6. Enviar (ou enfileirar se offline)
-    if (!sendReading(rawFiltered, tempC, moisture, tsMs)) {
-      enqueue(rawFiltered, tempC, moisture, tsMs);
-      Serial.printf("[fila] Enfileirada (%d na fila).\n", queueCount);
-    }
-
-    // 7. Reenviar a fila em ordem (no máximo 5 por ciclo, para não travar as leituras).
-    //    Só remove da fila quando o envio dá certo, assim a ordem original é preservada.
-    int resent = 0;
-    while (queueCount > 0 && resent < 5) {
-      QueuedReading &q = offlineQueue[queueHead];
-      if (!sendReading(q.raw, q.tempC, q.moisture, q.ts)) break;
-      QueuedReading discard;
-      dequeue(discard);
-      resent++;
+    // O identificador permanece o mesmo se o servidor gravar e a resposta se perder.
+    enqueue(rawFiltered, tempC, moisture, tsMs);
+    for (int i = 0; i < 5 && queueCount > 0; i++) {
+      if (!sendReading(offlineQueue[queueHead])) break;
+      dequeue();
     }
   }
-
   delay(100);
 }

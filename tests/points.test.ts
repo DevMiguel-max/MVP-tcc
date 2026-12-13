@@ -63,14 +63,14 @@ test("cadastros concorrentes ou com o mesmo ESP32 não sobrescrevem dados", asyn
 test("nova esteira recebe a configuração, mede, abre alerta e aparece no histórico", async () => {
   const db = createTestDb();
   await register(db, belt);
-  const key = keyOf(db);
+  const key = keyOf(db, belt.deviceId);
   const config = await getDeviceConfig(req("GET", "/", { key }), db, belt.deviceId);
   assert.deepEqual(await config.json(), { ...DEFAULT_CAL, limit: belt.limit });
   const now = Date.now();
   const push = (deviceId: string, ts: number) => postReading(req("POST", "/", {
     key, body: reading({ pointId: belt.id, deviceId, ts, moisture: 8.7 }),
   }), db, now);
-  assert.equal((await push("esp32-p03", now)).status, 409);
+  assert.equal((await push("esp32-p03", now)).status, 403);
   for (let i = 2; i >= 0; i--) assert.equal((await push(belt.deviceId, now - i)).status, 201);
   const view = dashboard(db, "hardware", 5, now);
   assert.equal(view.points.find(p => p.id === belt.id)?.status, "alerta");

@@ -1,9 +1,10 @@
 "use client";
 
+import type { User } from "@/lib/accounts";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { LayoutDashboard, History, SlidersHorizontal, Settings, Maximize, Minimize, Clock3 } from "lucide-react";
+import { LayoutDashboard, History, SlidersHorizontal, Settings, Maximize, Minimize, Clock3, LogOut } from "lucide-react";
 
 const links = [
   { href: "/", label: "Painel", Icon: LayoutDashboard },
@@ -12,7 +13,8 @@ const links = [
   { href: "/configuracoes", label: "Configurações", Icon: Settings },
 ];
 
-export function Navbar() {
+export function Navbar({ user, logout }: { user: User; logout: () => void }) {
+  const visible = links.slice(0, user.role === "admin" ? 4 : user.role === "operador" ? 3 : 2);
   const pathname = usePathname();
   const [clock, setClock] = useState("");
   const [full, setFull] = useState(false);
@@ -36,7 +38,7 @@ export function Navbar() {
       <div className="shell bar-inner">
         <Link href="/" className="brand"><img src="/icon.svg" width="35" height="35" alt="" />OREMETRIX</Link>
         <nav aria-label="Navegação principal">
-          {links.map(({ href, label, Icon }) => (
+          {visible.map(({ href, label, Icon }) => (
             <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}>
               <Icon size={17} />{label}
             </Link>
@@ -49,6 +51,9 @@ export function Navbar() {
               else await document.documentElement.requestFullscreen();
             } catch { setSupported(false); }
           }}>{full ? <Minimize size={17}/> : <Maximize size={17}/>}</button>}
+          <button onClick={logout} title={user.username + " · " + user.role} aria-label="Sair" className="gap-2">
+            <LogOut size={16}/><span>Sair</span>
+          </button>
         </div>
       </div>
     </header>

@@ -61,14 +61,14 @@ test("POST /api/readings grava a leitura e o GET devolve o histórico", async ()
 test("dado simulado só é marcado quando o payload diz simulated: true", async () => {
   const { db, key } = setup();
   await send(db, key);
-  await send(db, key, { ts: NOW + 1000, simulated: true });
+  await send(db, keyOf(db, "sim"), { ts: NOW + 1000, simulated: true });
   const { readings } = await body(await getReadings(req("GET", "/api/readings?pointId=P-03"), db));
   assert.deepEqual(readings.map((r: { simulated: boolean }) => r.simulated), [false, true]);
   const { points } = await body(await listPointsHandler(db));
   assert.equal(points.find((p: { id: string }) => p.id === "P-03").latest.simulated, true);
 });
 
-test("payload inválido → 422; JSON quebrado → 400; ponto/dispositivo errado → 404/409", async () => {
+test("payload inválido → 422; JSON quebrado → 400; ponto/dispositivo errado → 404/403", async () => {
   const { db, key } = setup();
   for (const bad of [{ raw: "2200" }, { raw: 5000 }, { moisture: 150 }, { tempC: 300 }, { pointId: "" }, { ts: 1.5 }]) {
     const res = await send(db, key, bad);
@@ -78,7 +78,7 @@ test("payload inválido → 422; JSON quebrado → 400; ponto/dispositivo errado
   const broken = await postReading(req("POST", "/api/readings", { rawBody: "{nao-json", key }), db, NOW);
   assert.equal(broken.status, 400);
   assert.equal((await send(db, key, { pointId: "X-99" })).status, 404);
-  assert.equal((await send(db, key, { deviceId: "esp32-c01" })).status, 409);
+  assert.equal((await send(db, key, { deviceId: "esp32-c01" })).status, 403);
 });
 
 test("tempC pode ser null (DS18B20 desconectado)", async () => {
@@ -100,7 +100,7 @@ test("timestamp absurdo (relógio sem NTP) é trocado pelo horário do servidor"
 test("GET /api/readings: filtros from/to, order e limit", async () => {
   const { db, key } = setup();
   for (let i = 0; i < 6; i++) await send(db, key, { ts: NOW - 60_000 + i * 1000, moisture: 5 + i * 0.1 });
-  await send(db, key, { pointId: "C-01", deviceId: "esp32-c01", ts: NOW - 60_000 });
+  await send(db, keyOf(db, "esp32-c01"), { pointId: "C-01", deviceId: "esp32-c01", ts: NOW - 60_000 });
 
   const all = await body(await getReadings(req("GET", "/api/readings?pointId=P-03"), db));
   assert.equal(all.readings.length, 6);
@@ -179,7 +179,7 @@ test("não duplica alerta enquanto aberto e o fecha após 3 leituras dentro do l
 
 test("alerta herda a etiqueta SIMULADO da leitura que o disparou", async () => {
   const { db, key } = setup();
-  for (let i = 0; i < 3; i++) await send(db, key, { ts: NOW + i * 1000, moisture: 9.5, simulated: true });
+  for (let i = 0; i < 3; i++) await send(db, keyOf(db, "sim"), { ts: NOW + i * 1000, moisture: 9.5, simulated: true });
   const { alerts } = await body(await getAlerts(req("GET", "/api/alerts"), db));
   assert.equal(alerts[0].simulated, true);
 });
@@ -210,7 +210,7 @@ test("GET /api/config/:deviceId devolve {a, b, limit} e exige a chave", async ()
   const ok = await getDeviceConfig(req("GET", "/api/config/esp32-p03", { key }), db, "esp32-p03");
   assert.equal(ok.status, 200);
   assert.deepEqual(await body(ok), { a: DEFAULT_CAL.a, b: DEFAULT_CAL.b, limit: 9 });
-  assert.equal((await getDeviceConfig(req("GET", "/x", { key }), db, "nao-existe")).status, 404);
+  assert.equal((await getDeviceConfig(req("GET", "/x", { key }), db, "nao-existe")).status, 403);
 });
 
 test("PUT /api/points/:id altera nome e limite, com validação", async () => {

@@ -1,6 +1,6 @@
 import { computeStatus } from "../alert-engine";
 import { fail, guard, issuesOf, json, readJson } from "../http";
-import { createPoint, getOpenAlert, getPoint, latestReading, listPoints, updatePoint } from "../repo";
+import { audit, withTransaction, createPoint, getOpenAlert, getPoint, latestReading, listPoints, updatePoint } from "../repo";
 import type { Db, Point } from "../types";
 import { pointCreateSchema, pointUpdateSchema } from "../validation";
 
@@ -36,14 +36,14 @@ export function listPointsHandler(db: Db): Promise<Response> {
   });
 }
 
-export async function postPoint(req: Request, db: Db): Promise<Response> {
+export async function postPoint(req: Request, db: Db, actor = "sistema"): Promise<Response> {
   return guard(async () => {
     const body = await readJson(req);
     if (!body.ok) return body.res;
     const parsed = pointCreateSchema.safeParse(body.data);
     if (!parsed.success) return fail(422, "payload_invalido", "Revise os dados do ponto.", issuesOf(parsed.error));
 
-    const result = createPoint(db, parsed.data);
+    const result = createPoint(db, parsed.data, actor);
     if (result.conflict === "id") return fail(409, "ponto_duplicado", "Esse código de ponto já está em uso.");
     if (result.conflict === "deviceId") return fail(409, "dispositivo_duplicado", "Esse ESP32 já está vinculado a outro ponto.");
     return json({ point: pointDto(result.point) }, 201);
@@ -51,7 +51,7 @@ export async function postPoint(req: Request, db: Db): Promise<Response> {
 }
 
 /** PUT /api/points/:id — altera nome e/ou limite de umidade. */
-export function putPoint(req: Request, db: Db, id: string): Promise<Response> {
+export function putPoint(req: Request, db: Db, id: string, actor = "sistema"): Promise<Response> {
   return guard(async () => {
     if (!getPoint(db, id)) return fail(404, "ponto_desconhecido", `O ponto ${id} não existe.`);
     const body = await readJson(req);
@@ -59,7 +59,11 @@ export function putPoint(req: Request, db: Db, id: string): Promise<Response> {
     const parsed = pointUpdateSchema.safeParse(body.data);
     if (!parsed.success) return fail(422, "payload_invalido", "Payload inválido.", issuesOf(parsed.error));
 
-    const updated = updatePoint(db, id, parsed.data);
+    const updated = withTransaction(db, () => {
+      const point = updatePoint(db, id, parsed.data);
+      audit(db, actor, "Ponto atualizado", id + " · " + point?.name + " · " + point?.limit + "%");
+      return point;
+    });
     return json({ point: pointDto(updated as Point) });
   });
 }

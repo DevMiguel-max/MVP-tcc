@@ -133,7 +133,7 @@ function NewPoint({ points, onCancel, onCreated }: {
   );
 }
 
-function PointRow({ point }: { point: Station }) {
+function PointRow({ point, onChange }: { point: Station; onChange: () => void }) {
   const [name, setName] = useState(point.name);
   const [limit, setLimit] = useState(String(point.limit));
   const [busy, setBusy] = useState(false);
@@ -156,6 +156,7 @@ function PointRow({ point }: { point: Station }) {
       setName(updated.name);
       setLimit(String(updated.limit));
       setSaved(true);
+      onChange();
     } catch (err) {
       setError(saveError(err));
     } finally {
@@ -181,7 +182,7 @@ function PointRow({ point }: { point: Station }) {
   </form>;
 }
 
-export function PointSettings() {
+export function PointSettings({ onChange }: { onChange: () => void }) {
   const [points, setPoints] = useState<Station[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -215,17 +216,18 @@ export function PointSettings() {
       onCreated={p => {
         setPoints([p, ...points]);
         setCreated(p);
+        onChange();
         setAdding(false);
       }}/>}
     {created && <div className="point-confirmation">
       <p role="status" className="flex items-center gap-2 text-accent font-semibold"><CircleCheck size={17}/>Ponto {created.id} cadastrado com sucesso.</p>
-      <p>Para receber leituras, use estes valores em <code>firmware/src/config.h</code> e grave o firmware no ESP32.</p>
+      <p>Para receber leituras, use estes valores em <code>firmware/src/config.h</code> e emita a chave do ESP32 abaixo. Configure o HTTPS antes de gravar o firmware.</p>
       <code>#define POINT_ID "{created.id}"<br/>#define DEVICE_ID "{created.deviceId}"</code>
       <p>Os coeficientes iniciais são ilustrativos. Calibre o sensor antes de usar as medições.</p>
       <Link href={"/calibracao?pointId=" + created.id} className="inline-flex items-center gap-2 text-accent font-medium">
         Calibrar {created.id}<ArrowRight size={15}/>
       </Link>
     </div>}
-    {points?.map(p => <PointRow key={p.id} point={p}/>)}
+    {points?.map(p => <PointRow key={p.id} point={p} onChange={onChange}/>)}
   </section>;
 }

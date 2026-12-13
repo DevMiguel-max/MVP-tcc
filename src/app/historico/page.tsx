@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRole } from "@/components/AccessGate";
 import { SimulatedBadge } from "@/components/SimulatedBadge";
 
 interface Reading {
@@ -20,6 +21,7 @@ interface PointOption {
 }
 
 export default function HistoricoPage() {
+  const canExport = useRole() !== "visualizador";
   const [points, setPoints] = useState<PointOption[]>([]);
   const [readings, setReadings] = useState<Reading[]>([]);
   const [selectedPoint, setSelectedPoint] = useState("");
@@ -28,6 +30,7 @@ export default function HistoricoPage() {
   const [loading, setLoading] = useState(false);
 
   const [source, setSource] = useState("");
+  const [pointsError, setPointsError] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [more, setMore] = useState(false);
@@ -35,10 +38,10 @@ export default function HistoricoPage() {
   // Carrega pontos
   useEffect(() => {
     fetch("/api/points")
-      .then((r) => r.json())
-      .then((d) => setPoints(d.points.map((p: any) => ({ id: p.id, name: p.name }))))
-      .catch(() => {});
-  }, []);
+      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+      .then((d: { points: PointOption[] }) => { setPoints(d.points); setPointsError(false); })
+      .catch(() => setPointsError(true));
+  }, [refresh]);
 
   const params = new URLSearchParams();
   if (selectedPoint) params.set("pointId", selectedPoint);
@@ -72,6 +75,7 @@ export default function HistoricoPage() {
     <div>
       <h1 className="font-display text-3xl font-bold text-accent mb-6">Histórico de Leituras</h1>
 
+      {pointsError && <p role="alert" className="notice warn">Falha ao carregar os pontos. Clique em Buscar para tentar novamente.</p>}
       {/* Filtros */}
       <div className="card mb-6">
         <div className="flex flex-wrap gap-4 items-end">
@@ -133,13 +137,13 @@ export default function HistoricoPage() {
           >
             {loading ? "Buscando…" : "Buscar"}
           </button>
-          <button
+          {canExport && <button
             onClick={() => { window.location.href = `/api/readings?format=csv&${query}`; }}
             disabled={loading || readings.length === 0}
             className="border border-accent/50 text-accent hover:bg-accent/10 font-semibold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-30"
           >
             Exportar CSV
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -150,7 +154,7 @@ export default function HistoricoPage() {
           <p className="text-center text-slate-500 py-8">Nenhuma leitura encontrada.</p>
         ) : (
           <>
-            <div className="text-xs text-slate-400 mb-3">{more ? "Exibindo as 1.000 leituras mais recentes. O CSV inclui todo o período filtrado." : readings.length + " leituras"}</div>
+            <div className="text-xs text-slate-400 mb-3">{more ? "Exibindo as 1.000 leituras mais recentes." + (canExport ? " O CSV inclui todo o período filtrado." : "") : readings.length + " leituras"}</div>
             <table className="data-table">
               <thead>
                 <tr>

@@ -1,3 +1,4 @@
+import { withUser } from "@/lib/access";
 import { getReadings, postReading } from "@/lib/api/readings";
 import { getDb } from "@/lib/db";
 
@@ -9,5 +10,5 @@ export async function POST(req: Request) {
 }
 
 export async function GET(req: Request) {
-  return getReadings(req, getDb());
+  return withUser(req, new URL(req.url).searchParams.get("format") === "csv" ? "operador" : "visualizador", db => getReadings(req, db));
 }

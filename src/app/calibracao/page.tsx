@@ -1,5 +1,6 @@
 "use client";
 
+import { useRole } from "@/components/AccessGate";
 import { Validation } from "@/components/Validation";
 import { useState, useEffect } from "react";
 import {
@@ -75,14 +76,15 @@ interface CalResult {
 }
 
 export default function CalibracaoPage() {
+  const admin = useRole() === "admin";
   const [validate, setValidate] = useState(false);
   const [points, setPoints] = useState<PointOption[]>([]);
   const [selectedPoint, setSelectedPoint] = useState("");
   const [loadError, setLoadError] = useState("");
   const [pairs, setPairs] = useState<PairInput[]>([
-    { raw: "2800", moisture: "6.0" },
-    { raw: "2400", moisture: "8.0" },
-    { raw: "2000", moisture: "10.0" },
+    { raw: "", moisture: "" },
+    { raw: "", moisture: "" },
+    { raw: "", moisture: "" },
   ]);
   const [result, setResult] = useState<CalResult | null>(null);
   const [calculating, setCalculating] = useState(false);
@@ -162,15 +164,15 @@ export default function CalibracaoPage() {
 
   const apply = async () => {
     if (!result) return;
-    const weak = result.r2 < MIN_R2_TO_APPLY;
-    if (weak && !window.confirm(`O R² é só ${result.r2.toFixed(3)}. Aplicar esta calibração vai deixar as medições imprecisas. Aplicar mesmo assim?`)) {
+    const weak = result.r2 < MIN_R2_TO_APPLY || result.a >= 0;
+    if (weak && !window.confirm(`Ajuste fora do esperado (R² = ${result.r2.toFixed(3)}, a = ${result.a.toFixed(6)}). Aplicar mesmo assim?`)) {
       return;
     }
     setApplying(true);
     try {
       const res = await fetch(`/api/calibration/${result.id}/apply${weak ? "?force=1" : ""}`, { method: "POST" });
       if (res.ok) {
-        setMessage({ type: "ok", text: `Calibração aplicada ao ponto ${selectedPoint}! O firmware receberá os novos coeficientes no próximo GET /api/config.` });
+        setMessage({ type: "ok", text: `Calibração salva para ${selectedPoint}. O ESP32 ainda precisa consultar a configuração.` });
         setResult({ ...result, appliedAt: Date.now() });
       } else {
         const data = await res.json();
@@ -222,7 +224,7 @@ export default function CalibracaoPage() {
             {loadError && <p role="alert" className="danger text-sm mt-2">{loadError}</p>}
           </div>
 
-          <p className="text-xs text-amber-300 mb-3">Os valores iniciais são exemplos. Substitua pelos dados de estufa antes de aplicar.</p>
+          <p className="text-xs text-amber-300 mb-3">Insira leituras do sensor e resultados de estufa das mesmas amostras.</p>
           <h3 className="text-sm font-semibold text-slate-300 mb-2">
             Pares de calibração (mín. 3)
           </h3>
@@ -275,13 +277,15 @@ export default function CalibracaoPage() {
             >
               Calcular Regressão
             </button>
-            {result && !result.appliedAt && (
+            {result && !result.appliedAt && !admin && (result.r2 < MIN_R2_TO_APPLY || result.a >= 0)
+              ? <p className="text-sm text-amber-300">Ajuste fora do esperado. Revise as amostras ou solicite avaliação do administrador.</p>
+              : result && !result.appliedAt && (
               <button
                 onClick={apply}
                 disabled={applying}
                 className="border border-accent/50 text-accent hover:bg-accent/10 font-semibold px-5 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
               >
-                {applying ? "Aplicando…" : result.r2 < MIN_R2_TO_APPLY ? `Aplicar ao ${selectedPoint} mesmo assim` : `Aplicar ao ${selectedPoint}`}
+                {applying ? "Aplicando…" : result.r2 < MIN_R2_TO_APPLY || result.a >= 0 ? `Aplicar ao ${selectedPoint} mesmo assim` : `Aplicar ao ${selectedPoint}`}
               </button>
             )}
           </div>

@@ -38,6 +38,7 @@ export function PointCard({ point: p, index, offline, selected, select }: {
           {margin === null ? "—" : (margin > 0 ? "+" : "") + fmt(margin) + " pp"}
         </b></span>
       </span>
+      {r && !r.simulated && p.provisional && <span className="block text-amber-300 text-xs mt-2">Estimativa · confira a calibração</span>}
       <span className="station-foot">
         <Clock3 size={13}/>{r ? old ? new Date(r.ts).toLocaleString("pt-BR") : time(r.ts) : "Aguardando leitura"}
         {r?.simulated && <SimulatedBadge/>}

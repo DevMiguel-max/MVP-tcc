@@ -36,7 +36,7 @@ export default function DashboardPage() {
           <h1>Monitoramento de umidade</h1>
           <div className="subtitle">
             <span className={online ? "normal" : ""}>{online ? <Radio size={16}/> : <WifiOff size={16}/>}
-              {error ? "Sem conexão" : online + " de " + data.points.length + " pontos ativos"}</span>
+              {error ? "Sem conexão" : online + " de " + data.points.length + (simulated ? " pontos simulados recentes" : " pontos ativos")}</span>
             <span>Minério de ferro</span>
           </div>
         </div>

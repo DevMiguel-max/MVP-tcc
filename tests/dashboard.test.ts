@@ -4,7 +4,7 @@ import { dashboard } from "@/lib/dashboard";
 import { getReadings, postReading } from "@/lib/api/readings";
 import { getOpenAlert, insertReading, listAlerts } from "@/lib/repo";
 import { initDatabase } from "@/lib/schema";
-import { adminGuard } from "@/lib/http";
+import { checkOrigin, currentUser } from "@/lib/access";
 import { createTestDb, keyOf, reading, req } from "./helpers";
 
 const now = Date.UTC(2026, 10, 10);
@@ -15,7 +15,7 @@ function setup() {
   let ts = now;
   async function send(moisture: number, simulated = false) {
     const body = reading({ ts: ++ts, moisture, simulated });
-    const response = await postReading(req("POST", "/", { key, body }), db, ts);
+    const response = await postReading(req("POST", "/", { key: simulated ? keyOf(db, "sim") : key, body }), db, ts);
     assert.equal(response.status, 201);
     return (await response.json()).alert;
   }
@@ -88,12 +88,23 @@ test("CSV exporta todo o filtro, inclusive horários repetidos, sem inserir leit
   assert.equal((await getReadings(req("GET", "/?source=x"), db)).status, 422);
 });
 
-test("administração local, senha opcional e rejeição de origem externa", () => {
+test("host local e HTTP Basic não substituem sessões. Escritas exigem origem válida", () => {
+  const db = createTestDb();
   const local = req("POST", "/");
-  assert.equal(adminGuard(local, ""), null);
-  assert.equal(adminGuard(new Request("http://oremetrix.test/"), "")?.status, 403);
-  assert.equal(adminGuard(new Request(local, { headers: { origin: "https://exemplo.com" } }), "")?.status, 403);
-  assert.equal(adminGuard(local, "teste")?.status, 401);
+  assert.equal(checkOrigin(local)?.status, 403);
+  assert.equal(checkOrigin(new Request(local, { headers: { origin: "https://exemplo.com" } }))?.status, 403);
+  assert.equal(checkOrigin(new Request(local, { headers: { origin: "http://localhost:3000" } })), null);
   const authorization = "Basic " + Buffer.from("admin:teste").toString("base64");
-  assert.equal(adminGuard(new Request("https://oremetrix.test/", { headers: { authorization } }), "teste"), null);
+  assert.equal(currentUser(new Request(local, { headers: { authorization } }), db), undefined);
+});
+
+test("umidade sem ajuste ou divergente da calibração aparece como estimativa", async () => {
+  const { db, send } = setup();
+  const current = () => dashboard(db, "hardware", 5, now+100).points.find(p => p.id === "P-03")!;
+  await send(7);
+  assert.equal(current().provisional, true);
+  db.prepare("UPDATE points SET cal_updated_at=?, cal_r2=0.99, cal_a=-0.005, cal_b=20 WHERE id='P-03'").run(now);
+  assert.equal(current().provisional, true);
+  await send(9);
+  assert.equal(current().provisional, false);
 });

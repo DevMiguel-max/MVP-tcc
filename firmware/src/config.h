@@ -22,8 +22,8 @@
 #define QUEUE_MAX_SIZE    20      // leituras no buffer offline
 
 // ── Servidor ──────────────────────────────────────────────
-// URL base do backend Next.js
-#define SERVER_URL  "http://192.168.1.100:3000"
+// URL HTTPS do servidor, sem barra final. O nome deve constar no certificado.
+#define SERVER_URL  "https://oremetrix.example:3443"
 
 // ── Identificação ─────────────────────────────────────────
 #define DEVICE_ID   "esp32-p03"

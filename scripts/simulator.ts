@@ -19,7 +19,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import Database from "better-sqlite3";
+import { getDb } from "../src/lib/db";
+import { digest, simulatorKey } from "../src/lib/security";
 
 // ─── Argumentos ───────────────────────────────────────────────────────────────
 const args = process.argv.slice(2);
@@ -33,16 +34,18 @@ if (!fs.existsSync(dbPath)) {
   console.error(`[sim] Banco não encontrado em ${dbPath}. Rode "npm run dev" antes para criá-lo.`);
   process.exit(1);
 }
-const db = new Database(dbPath, { readonly: true });
-const apiKey = (db.prepare("SELECT value FROM settings WHERE key = 'api_key'").get() as { value: string }).value;
-db.close();
-
-const BASE_URL = process.env.OREMETRIX_URL ?? "http://localhost:3000";
+const server = new URL(process.env.OREMETRIX_URL ?? process.env.OREMETRIX_ORIGIN ?? "http://127.0.0.1:3000");
+if (server.protocol !== "https:" && !(server.protocol === "http:" && ["127.0.0.1","[::1]","localhost"].includes(server.hostname)))
+  throw new Error("Use HTTPS fora de localhost.");
+const BASE_URL = server.origin;
+const db = getDb();
+const apiKey = simulatorKey(db);
+process.on("exit", () => db.prepare("DELETE FROM simulator WHERE hash=?").run(digest(apiKey)));
 
 /** Usa a calibração vigente de cada ponto (se o servidor estiver no ar), para o simulador ficar coerente com o painel. */
 async function fetchCalibration(deviceId: string): Promise<{ a: number; b: number } | null> {
   try {
-    const res = await fetch(`${BASE_URL}/api/config/${deviceId}`, { headers: { "x-api-key": apiKey } });
+    const res = await fetch(`${BASE_URL}/api/config/${deviceId}`, { redirect: "error", signal: AbortSignal.timeout(5000), headers: { "x-api-key": apiKey } });
     if (!res.ok) return null;
     const cfg = (await res.json()) as { a: number; b: number };
     // Só aceita inclinação negativa (sensor capacitivo); com outra, a simulação não faria sentido.
@@ -185,7 +188,7 @@ async function sendReading(
 
   try {
     const res = await fetch(`${BASE_URL}/api/readings`, {
-      method: "POST",
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
       headers: { "Content-Type": "application/json", "x-api-key": apiKey },
       body: JSON.stringify(payload),
     });
@@ -239,15 +242,13 @@ async function init() {
   }
 }
 
-// Primeira iteração imediata
-init().then(loop).then(() => {
-  const timer = setInterval(() => {
-    loop().catch((err) => console.error("[sim] erro no loop:", err));
-  }, interval);
-
-  process.on("SIGINT", () => {
-    clearInterval(timer);
-    console.log("\n[sim] Simulador parado.");
-    process.exit(0);
-  });
-});
+for (const signal of ["SIGTERM","SIGINT"] as const) process.on(signal, () => process.exit(0));
+async function run() {
+  await init();
+  while (db.prepare("SELECT 1 FROM simulator WHERE hash=? AND expires>?").get(digest(apiKey), Date.now())) {
+    await loop();
+    await new Promise(resolve => setTimeout(resolve, interval));
+  }
+  console.log("Sessão do simulador encerrada.");
+}
+run().catch(err => { console.error(err.message); process.exitCode = 1; });

@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { initDatabase } from "@/lib/schema";
-import { getApiKey } from "@/lib/repo";
+import { changeDeviceKey, simulatorKey } from "@/lib/security";
 import type { Db } from "@/lib/types";
 
 const nodeRequire = createRequire(__filename);
@@ -40,8 +40,12 @@ export function req(
   return new Request(BASE + path, { method, headers, body });
 }
 
-export function keyOf(db: Db): string {
-  return getApiKey(db);
+const testKeys = new WeakMap<Db, Map<string, string>>();
+export function keyOf(db: Db, device = "esp32-p03"): string {
+  if (!testKeys.has(db)) testKeys.set(db, new Map());
+  const keys = testKeys.get(db)!;
+  if (!keys.has(device)) keys.set(device, device === "sim" ? simulatorKey(db) : changeDeviceKey(db, "teste", device)!);
+  return keys.get(device)!;
 }
 
 /** payload válido de leitura; sobrescreva campos conforme o teste */
