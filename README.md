@@ -180,3 +180,8 @@ npm audit --package-lock-only
 ```
 
 Os testes cobrem cadastro, autenticação, permissões, separação de origens, alertas, reenvio, calibração, CSV, migração e recuperação. A compilação PlatformIO e os testes de software não substituem a verificação de Wi-Fi, TLS, sensor, fila offline e precisão na placa física.
+
+## Contribuidores
+
+- **[DevMiguel-max](https://github.com/DevMiguel-max)** — responsável pelo repositório OREMETRIX.
+- **Codex (OpenAI)** — assistente de IA que contribuiu para o painel de monitoramento, o cadastro de pilhas e esteiras, a autenticação de usuários e dispositivos, os backups, os testes automatizados e a documentação.
