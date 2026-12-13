@@ -12,7 +12,7 @@ Use Node.js 24 e npm. O SQLite usa um módulo nativo e pode exigir ferramentas d
 
 ```sh
 npm ci
-npm run user -- miguel admin
+npm run user -- gestor admin
 npm run dev
 ```
 
@@ -24,7 +24,7 @@ O primeiro acesso ao banco cria `data/oremetrix.db` com P-01, P-03 e C-01. Se us
 
 1. Pare a versão anterior e o simulador. Confira o caminho do banco. Instale as dependências com `npm ci`.
 2. **Antes de iniciar o painel ou cadastrar usuários**, execute `npm run backup`. O comando abre a origem em modo de leitura. Guarde a cópia em local protegido, pois ela pode incluir a antiga chave compartilhada.
-3. Execute `npm run user -- miguel admin` e defina uma nova senha. A migração atualiza o esquema em transação, retira a chave global e preserva o histórico. As marcações antigas de origem são mantidas. Remova a configuração obsoleta `OREMETRIX_ADMIN_PASSWORD` do serviço.
+3. Execute `npm run user -- gestor admin` e defina uma nova senha. A migração atualiza o esquema em transação, retira a chave global e preserva o histórico. As marcações antigas de origem são mantidas. Remova a configuração obsoleta `OREMETRIX_ADMIN_PASSWORD` do serviço.
 4. Configure o HTTPS, inicie o servidor, confira os pontos, as leituras e as calibrações. Emita uma chave por placa e atualize o firmware. **Placas com a chave compartilhada deixam de enviar dados nesta versão.**
 5. Mantenha o banco anterior e o novo separados caso precise voltar de versão. Não rode dois servidores em versões diferentes sobre o mesmo arquivo.
 
@@ -147,7 +147,7 @@ Para recuperar, pare o serviço e o simulador. Use uma cópia confiável e um no
 ```sh
 npm run restore -- /caminho/copia.db /caminho/recuperado.db
 export OREMETRIX_DB_PATH=/caminho/recuperado.db
-npm run user -- miguel admin
+npm run user -- gestor admin
 ```
 
 Confira os dados antes de retomar a operação. Recrie as demais contas, emita novas chaves e atualize as placas. Mantenha a variável do banco no ambiente do serviço.
@@ -183,5 +183,4 @@ Os testes cobrem cadastro, autenticação, permissões, separação de origens, 
 
 ## Contribuidores
 
-- **[DevMiguel-max](https://github.com/DevMiguel-max)** — responsável pelo repositório OREMETRIX.
 - **Codex (OpenAI)** — assistente de IA que contribuiu para o painel de monitoramento, o cadastro de pilhas e esteiras, a autenticação de usuários e dispositivos, os backups, os testes automatizados e a documentação.
