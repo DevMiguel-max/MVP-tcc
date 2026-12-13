@@ -20,7 +20,7 @@ export function listPointsHandler(db: Db): Promise<Response> {
   return guard(() => {
     const points = listPoints(db).map((p) => {
       const latest = latestReading(db, p.id);
-      const alertOpen = getOpenAlert(db, p.id) !== null;
+      const alertOpen = latest !== null && getOpenAlert(db, p.id, latest.simulated) !== null;
       return {
         ...pointDto(p),
         latest: latest

@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+*.log
+data/
+*.db
+*.db-shm
+*.db-wal
+.env*
+!.env.example
+firmware/include/secrets.h
+.pio/
+.DS_Store

@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS readings (
   simulated INTEGER NOT NULL DEFAULT 0 CHECK (simulated IN (0,1))
 );
 CREATE INDEX IF NOT EXISTS idx_readings_point_ts ON readings(point_id, ts);
+CREATE INDEX IF NOT EXISTS idx_readings_source_ts ON readings(point_id, simulated, ts);
+CREATE INDEX IF NOT EXISTS idx_readings_ts ON readings(ts);
 
 CREATE TABLE IF NOT EXISTS alerts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,8 +39,9 @@ CREATE TABLE IF NOT EXISTS alerts (
   limit_pct REAL NOT NULL,
   simulated INTEGER NOT NULL DEFAULT 0 CHECK (simulated IN (0,1))
 );
--- no máximo um alerta aberto por ponto
-CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_one_open ON alerts(point_id) WHERE resolved_at IS NULL;
+-- Substitui o índice antigo somente depois de garantir unicidade por origem.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_open_source ON alerts(point_id, simulated) WHERE resolved_at IS NULL;
+DROP INDEX IF EXISTS idx_alerts_one_open;
 
 CREATE TABLE IF NOT EXISTS calibrations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

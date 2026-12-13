@@ -59,3 +59,21 @@ export function isLocalRequest(req: Request): boolean {
   const name = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
   return name === "localhost" || name === "127.0.0.1" || name === "[::1]";
 }
+
+/** Alterações administrativas ficam na bancada, ou exigem a senha configurada no servidor. */
+export function adminGuard(req: Request, password = process.env.OREMETRIX_ADMIN_PASSWORD) {
+  const origin = req.headers.get("origin");
+  const host = req.headers.get("host") ?? new URL(req.url).host;
+  if (req.headers.get("sec-fetch-site") === "cross-site" ||
+      (origin && (!URL.canParse(origin) || new URL(origin).host !== host))) {
+    return fail(403, "origem_invalida", "Origem não autorizada.");
+  }
+  if (!password) return isLocalRequest(req) ? null :
+    fail(403, "somente_local", "Acesse o servidor em localhost para administrar a bancada.");
+  const expected = "Basic " + Buffer.from("admin:" + password).toString("base64");
+  const hash = (s: string) => createHash("sha256").update(s).digest();
+  if (timingSafeEqual(hash(req.headers.get("authorization") ?? ""), hash(expected))) return null;
+  return Response.json({ message: "Acesso administrativo necessário." }, { status: 401, headers: {
+    "WWW-Authenticate": 'Basic realm="OREMETRIX", charset="UTF-8"', "Cache-Control": "no-store",
+  } });
+}

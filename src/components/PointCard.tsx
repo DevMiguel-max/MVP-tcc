@@ -1,95 +1,46 @@
-"use client";
-
+import type { CSSProperties } from "react";
+import { Thermometer, Clock3 } from "lucide-react";
+import type { StationData } from "@/lib/dashboard";
 import { StatusDot } from "./StatusDot";
+import { Equipment } from "./Equipment";
 import { SimulatedBadge } from "./SimulatedBadge";
 
-interface PointData {
-  id: string;
-  name: string;
-  kind: string;
-  limit: number;
-  status: string;
-  alertOpen: boolean;
-  latest: {
-    moisture: number;
-    tempC: number | null;
-    raw: number;
-    simulated: boolean;
-    ts: number;
-  } | null;
-  margin: number | null;
-}
+export const colors = ["#4ee4bc", "#65b6ff", "#c2a0ff"];
+export const fmt = (value: number, digits = 2) =>
+  value.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+export const time = (ts: number) => new Date(ts).toLocaleTimeString("pt-BR");
 
-export function PointCard({ point }: { point: PointData }) {
-  const p = point;
-  const moisture = p.latest?.moisture;
-  const margin = p.margin;
-
-  const borderColor =
-    p.status === "alerta"
-      ? "border-red-500/50"
-      : p.status === "atencao"
-        ? "border-amber-400/50"
-        : "border-white/10";
-
+export function PointCard({ point: p, index, offline, selected, select }: {
+  point: StationData; index: number; offline: boolean; selected: boolean; select: () => void;
+}) {
+  const r = p.latest;
+  const margin = r ? p.limit - r.moisture : null;
+  const old = offline || p.stale;
   return (
-    <div className={`card ${borderColor} border-2`}>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h3 className="font-display text-lg font-semibold">
-            {p.name} · <span className="text-slate-400">{p.id}</span>
-          </h3>
-          <span className="text-xs text-slate-400 uppercase">{p.kind}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {p.latest?.simulated && <SimulatedBadge />}
-          <StatusDot status={p.status} />
-        </div>
-      </div>
-
-      {/* Dados */}
-      {p.latest ? (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <div className="text-xs text-slate-400 mb-1">Umidade</div>
-            <div className={`text-2xl font-display font-bold ${
-              p.status === "alerta" ? "text-red-400" : p.status === "atencao" ? "text-amber-400" : "text-accent"
-            }`}>
-              {moisture!.toFixed(2)}%
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400 mb-1">Limite</div>
-            <div className="text-2xl font-display font-bold text-slate-300">
-              {p.limit.toFixed(1)}%
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400 mb-1">Margem</div>
-            <div className={`text-lg font-semibold ${
-              margin !== null && margin < 0 ? "text-red-400" : "text-slate-200"
-            }`}>
-              {margin !== null ? (margin >= 0 ? "+" : "") + margin.toFixed(2) + " pp" : "—"}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400 mb-1">Temperatura</div>
-            <div className="text-lg font-semibold text-slate-200">
-              {p.latest.tempC !== null ? `${p.latest.tempC.toFixed(1)} °C` : "—"}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <p className="text-slate-500 text-sm">Nenhuma leitura recebida.</p>
-      )}
-
-      {/* Timestamp */}
-      {p.latest && (
-        <div className="mt-3 text-xs text-slate-500">
-          Última leitura: {new Date(p.latest.ts).toLocaleString("pt-BR")}
-        </div>
-      )}
-    </div>
+    <button className="card station" aria-pressed={selected} onClick={select}
+      style={{ "--series": colors[index % colors.length] } as CSSProperties}
+      title={selected ? "Mostrar todos os pontos no gráfico" : "Isolar este ponto no gráfico"}>
+      <span className="station-title">
+        <b>{p.name}</b><span className="station-id">{p.id}</span><StatusDot point={p} offline={offline}/>
+      </span>
+      <span className="instrument">
+        <span className="measurement">
+          <span className="metric-label">{old && r ? "Última umidade" : "Umidade"}</span>
+          <strong className={old ? "muted" : ""}>{r ? fmt(r.moisture) : "—"}<small>%</small></strong>
+          <span className="metric-label"><Thermometer size={14}/>{r?.tempC != null ? fmt(r.tempC,1) : "—"} °C</span>
+        </span>
+        <Equipment kind={p.kind} second={p.id === "P-03"}/>
+      </span>
+      <span className="figures">
+        <span>Limite <b>{fmt(p.limit,1)}%</b></span>
+        <span>Margem <b className={margin !== null && margin < 0 ? "danger" : ""}>
+          {margin === null ? "—" : (margin > 0 ? "+" : "") + fmt(margin) + " pp"}
+        </b></span>
+      </span>
+      <span className="station-foot">
+        <Clock3 size={13}/>{r ? old ? new Date(r.ts).toLocaleString("pt-BR") : time(r.ts) : "Aguardando leitura"}
+        {r?.simulated && <SimulatedBadge/>}
+      </span>
+    </button>
   );
 }

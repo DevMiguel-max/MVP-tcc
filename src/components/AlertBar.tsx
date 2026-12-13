@@ -1,31 +1,46 @@
-"use client";
-
+import { Bell, CircleCheck, TriangleAlert, Activity, WifiOff } from "lucide-react";
+import type { Dashboard } from "@/lib/dashboard";
+import { fmt, time } from "./PointCard";
 import { SimulatedBadge } from "./SimulatedBadge";
 
-interface AlertInfo {
-  pointId: string;
-  pointName: string;
-  moisture: number;
-  limit: number;
-  simulated: boolean;
-}
-
-export function AlertBar({ alerts }: { alerts: AlertInfo[] }) {
-  if (alerts.length === 0) return null;
-
+export function AlertBar({ data, offline }: { data: Dashboard; offline: boolean }) {
+  const active = data.points.filter(p => p.open);
+  const resolved = data.alerts.filter(a => a.resolvedAt !== null);
   return (
-    <div className="space-y-0">
-      {alerts.map((a) => (
-        <div key={a.pointId} className="alert-bar">
-          <span className="text-red-400 text-lg">🚨</span>
-          <span>
-            <strong>{a.pointName} ({a.pointId})</strong> — Umidade{" "}
-            <strong>{a.moisture.toFixed(2)}%</strong> acima do limite de{" "}
-            <strong>{a.limit.toFixed(1)}%</strong>
-          </span>
-          {a.simulated && <SimulatedBadge />}
-        </div>
-      ))}
-    </div>
+    <section className="card alerts">
+      <div className="section-head">
+        <h2><Bell size={18}/>Alertas recentes</h2>
+        <span className={active.length ? "count danger" : "count"}>{active.length} em aberto</span>
+      </div>
+      <div className="log">
+        {!active.length && !resolved.length &&
+          <div className="blank"><CircleCheck/>Nenhum alerta registrado</div>}
+        {active.map(p => {
+          const stale = p.stale || offline;
+          const Icon = stale ? WifiOff : p.recovering ? Activity : TriangleAlert;
+          return <div key={p.id} className="event">
+            <span className={stale || p.recovering ? "warn" : "danger"}><Icon size={17}/></span>
+            <div>
+              <b>{p.name} · {p.id}</b>
+              <p>{stale ? "Alerta aberto, sem atualização" : p.recovering ? "Em recuperação" : "Acima do limite"}
+                {p.latest && " · " + fmt(p.latest.moisture) + "%"}</p>
+              {data.source !== "hardware" && <SimulatedBadge/>}
+            </div>
+            {p.latest && <time>{time(p.latest.ts)}</time>}
+          </div>;
+        })}
+        {resolved.map(a => <div className="event" key={a.id}>
+          <span className="normal"><CircleCheck size={17}/></span>
+          <div><b>{data.points.find(p => p.id === a.pointId)?.name} · {a.pointId}</b>
+            <p>Resolvido em {Math.round((a.resolvedAt! - a.createdAt) / 1000)} s</p>
+            {a.simulated && <SimulatedBadge/>}
+          </div>
+          <time title={new Date(a.resolvedAt!).toLocaleString("pt-BR")}>
+            {new Date(a.resolvedAt!).toDateString() === new Date(data.now).toDateString() ? time(a.resolvedAt!) :
+              new Date(a.resolvedAt!).toLocaleDateString("pt-BR")}
+          </time>
+        </div>)}
+      </div>
+    </section>
   );
 }

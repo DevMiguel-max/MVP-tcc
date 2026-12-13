@@ -1,15 +1,10 @@
-const labels: Record<string, string> = {
-  ok: "Dentro do limite",
-  atencao: "Atenção",
-  alerta: "Alerta",
-  sem_dados: "Sem dados",
-};
+import type { StationData } from "@/lib/dashboard";
 
-export function StatusDot({ status }: { status: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      <span className={`status-dot ${status}`} />
-      <span className="text-sm">{labels[status] ?? status}</span>
-    </span>
-  );
+export function StatusDot({ point: p, offline }: { point: StationData; offline: boolean }) {
+  const status = offline ? "offline" : p.stale ? "stale" : p.recovering ? "recovering" : p.status;
+  const labels = {
+    ok: "Normal", atencao: "Atenção", alerta: "Alerta", sem_dados: "Sem dados",
+    recovering: "Em recuperação", stale: "Sem sinal", offline: "Sem conexão",
+  };
+  return <span className={"state " + status}><i />{labels[status]}</span>;
 }

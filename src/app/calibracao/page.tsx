@@ -1,9 +1,9 @@
 "use client";
 
+import { Validation } from "@/components/Validation";
 import { useState, useEffect } from "react";
 import {
   ResponsiveContainer,
-  ScatterChart,
   Scatter,
   XAxis,
   YAxis,
@@ -75,6 +75,7 @@ interface CalResult {
 }
 
 export default function CalibracaoPage() {
+  const [validate, setValidate] = useState(false);
   const [points, setPoints] = useState<PointOption[]>([]);
   const [selectedPoint, setSelectedPoint] = useState("P-03");
   const [pairs, setPairs] = useState<PairInput[]>([
@@ -83,6 +84,7 @@ export default function CalibracaoPage() {
     { raw: "2000", moisture: "10.0" },
   ]);
   const [result, setResult] = useState<CalResult | null>(null);
+  const [calculating, setCalculating] = useState(false);
   const [applying, setApplying] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -124,6 +126,7 @@ export default function CalibracaoPage() {
   const canCalculate = validPairs.length >= 3 && validPairs.length === pairs.length;
 
   const calculate = async () => {
+    setCalculating(true);
     setResult(null);
     setMessage(null);
     try {
@@ -141,6 +144,8 @@ export default function CalibracaoPage() {
       setMessage({ type: "ok", text: `Calibração calculada: a = ${data.a.toFixed(6)}, b = ${data.b.toFixed(4)}, R² = ${data.r2.toFixed(4)}` });
     } catch {
       setMessage({ type: "err", text: "Erro de conexão." });
+    } finally {
+      setCalculating(false);
     }
   };
 
@@ -172,14 +177,20 @@ export default function CalibracaoPage() {
 
   return (
     <div>
-      <h1 className="font-display text-3xl font-bold text-accent mb-2">Calibração</h1>
+      <h1 className="font-display text-3xl font-bold text-accent mb-4">{validate ? "Validação em estufa" : "Calibração"}</h1>
+      <div className="switches w-fit mb-5">
+        <button aria-pressed={!validate} onClick={() => setValidate(false)}>Calibração</button>
+        <button aria-pressed={validate} onClick={() => setValidate(true)}>Validação em estufa</button>
+      </div>
+      <div hidden={!validate}><Validation /></div>
+      {!validate && <>
       <p className="text-slate-400 text-sm mb-6">
         Insira os pares (leitura bruta × umidade real da estufa) para calcular a regressão linear.
       </p>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Formulário */}
-        <div className="card">
+        <fieldset disabled={calculating || applying} className="card">
           <div className="mb-4">
             <label htmlFor="cal-point" className="block text-xs text-slate-400 mb-1">
               Ponto de medição
@@ -187,7 +198,7 @@ export default function CalibracaoPage() {
             <select
               id="cal-point"
               value={selectedPoint}
-              onChange={(e) => { setSelectedPoint(e.target.value); setResult(null); }}
+              onChange={(e) => { setSelectedPoint(e.target.value); resetResult(); }}
               className="bg-navy-700 border border-white/15 rounded-lg px-3 py-2 text-sm text-slate-100 w-full"
             >
               {points.map((p) => (
@@ -198,6 +209,7 @@ export default function CalibracaoPage() {
             </select>
           </div>
 
+          <p className="text-xs text-amber-300 mb-3">Os valores iniciais são exemplos. Substitua pelos dados de estufa antes de aplicar.</p>
           <h3 className="text-sm font-semibold text-slate-300 mb-2">
             Pares de calibração (mín. 3)
           </h3>
@@ -242,7 +254,7 @@ export default function CalibracaoPage() {
             </button>
           </div>
 
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <button
               onClick={calculate}
               disabled={!canCalculate}
@@ -293,7 +305,7 @@ export default function CalibracaoPage() {
           {result && (
             <div className="mt-4 p-4 bg-white/5 rounded-lg">
               <h4 className="text-sm font-semibold text-slate-300 mb-2">Resultado</h4>
-              <div className="grid grid-cols-3 gap-4 text-center">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                 <div>
                   <div className="text-xs text-slate-400">a (inclinação)</div>
                   <div className="font-mono text-lg text-accent">{result.a.toFixed(6)}</div>
@@ -314,7 +326,7 @@ export default function CalibracaoPage() {
               </p>
             </div>
           )}
-        </div>
+        </fieldset>
 
         {/* Gráfico de dispersão */}
         <div className="card">
@@ -374,6 +386,7 @@ export default function CalibracaoPage() {
           )}
         </div>
       </div>
+      </>}
     </div>
   );
 }

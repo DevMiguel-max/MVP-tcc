@@ -1,3 +1,4 @@
+import { accuracy } from "@/lib/accuracy";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyLinear, CalibrationError, fitLinear } from "@/lib/calibration";
@@ -93,4 +94,13 @@ test("dados do print do TCC (2810 → 64 %): inclinação positiva e R² baixo g
   assert.ok(fit.r2 < 0.95);
   assert.ok(fit.warnings.some((w) => w.includes("Inclinação positiva")));
   assert.ok(fit.warnings.some((w) => w.includes("R² baixo")));
+});
+
+
+test("validação independente calcula MAE, RMSE, viés e R² inclusive negativo", () => {
+  const samples = [{ measured: 7, reference: 6 }, { measured: 6, reference: 8 }];
+  assert.deepEqual(accuracy(samples), { mae: 1.5, rmse: Math.sqrt(2.5), bias: -0.5, r2: -1.5 });
+  assert.equal(accuracy([samples[0], samples[0]])?.r2, null);
+  assert.equal(accuracy([samples[0]]), null);
+  assert.equal(accuracy([...samples, { measured: 101, reference: 9 }]), null);
 });

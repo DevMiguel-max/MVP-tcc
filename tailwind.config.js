@@ -7,7 +7,7 @@ module.exports = {
     extend: {
       colors: {
         navy: {
-          DEFAULT: "#0b1f3a",
+          DEFAULT: "#0b1117",
           50: "#e8f0fc",
           100: "#c5d9f5",
           200: "#8db3ea",
@@ -15,19 +15,19 @@ module.exports = {
           400: "#2d6ab5",
           500: "#164f8f",
           600: "#0f3d6f",
-          700: "#0b2d52",
-          800: "#0b1f3a",
+          700: "#111c25",
+          800: "#0b1117",
           900: "#071428",
         },
         accent: {
-          DEFAULT: "#22c55e",
-          dark: "#16a34a",
+          DEFAULT: "#4de0b0",
+          dark: "#34c597",
           light: "#4ade80",
         },
       },
       fontFamily: {
-        display: ['"Space Grotesk"', "system-ui", "sans-serif"],
-        body: ["Inter", "system-ui", "sans-serif"],
+        display: ['"Space Grotesk Variable"', "system-ui", "sans-serif"],
+        body: ["Inter Variable", "system-ui", "sans-serif"],
       },
     },
   },

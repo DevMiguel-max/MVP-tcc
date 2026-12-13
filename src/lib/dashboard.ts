@@ -1,0 +1,94 @@
+import { computeStatus } from "./alert-engine";
+import { CONSECUTIVE_READINGS, DEFAULT_LIMIT } from "./defaults";
+import { getOpenAlert, lastReadings, listAlerts, listPoints, queryReadings } from "./repo";
+import { EXAMPLE_POINTS } from "./schema";
+import type { Alert, Db, Point, Reading } from "./types";
+
+export type Source = "hardware" | "simulated" | "demo";
+type Station = Pick<Point, "name" | "id" | "kind" | "limit">;
+type Sample = Pick<Reading, "ts" | "receivedAt" | "moisture" | "tempC" | "simulated">;
+const STALE_MS = 15000;
+
+// Preserva os extremos ao reduzir as séries para a tela. O CSV mantém todos os pontos.
+function series(samples: Sample[]) {
+  const result: { ts: number; moisture: number }[] = [];
+  const step = Math.ceil(samples.length / 120) || 1;
+  for (let i = 0; i < samples.length; i += step) {
+    let low = samples[i], high = samples[i];
+    for (let j = i + 1; j < Math.min(i + step, samples.length); j++) {
+      if (samples[j].moisture < low.moisture) low = samples[j];
+      if (samples[j].moisture > high.moisture) high = samples[j];
+    }
+    const pair = low === high ? [low] : low.ts < high.ts ? [low, high] : [high, low];
+    for (const { ts, moisture } of pair) result.push({ ts, moisture });
+  }
+  const end = samples.at(-1);
+  if (end && result.at(-1)?.ts !== end.ts) result.push({ ts: end.ts, moisture: end.moisture });
+  return result;
+}
+
+function station(p: Station, latest: Sample | null, samples: Sample[], open: boolean, now: number) {
+  const stale = !!latest && now - Math.min(latest.receivedAt, latest.ts) > STALE_MS;
+  const status = computeStatus({ limit: p.limit, moisture: latest?.moisture ?? null, alertOpen: open });
+  return {
+    id: p.id, name: p.name, kind: p.kind, limit: p.limit, latest, stale, open,
+    recovering: !!latest && open && latest.moisture <= p.limit,
+    status, series: series(samples),
+  };
+}
+
+// Cenário didático independente. Nunca recebe credenciais, grava leituras ou aplica calibrações.
+function demonstration(now: number, from: number) {
+  const alerts: Alert[] = [];
+  const points = EXAMPLE_POINTS.map((p, i) => {
+    const samples: Sample[] = [];
+    const limit = DEFAULT_LIMIT;
+    let active: Alert | null = null;
+    let streak = 0;
+    const tick = Math.floor(now / 5000);
+    for (let t = tick - 780; t <= tick; t++) {
+      const wave = Math.sin(t * .39 + i) * .16 + Math.sin(t * 1.7 + i) * .105;
+      const moisture = [
+        7.1 + Math.cos(t * .18) * .35 + wave,
+        8.54 + Math.sin(t * .14) * .98 + wave,
+        7.83 + Math.sin(t * .27) * .33 + wave * 1.7,
+      ][i];
+      const ts = t * 5000;
+      if (ts >= from) samples.push({ ts, receivedAt: ts, moisture, simulated: true, tempC: 26 + i + wave });
+      streak = (active ? moisture <= limit : moisture > limit) ? streak + 1 : 0;
+      if (streak === CONSECUTIVE_READINGS) {
+        if (active) {
+          active.resolvedAt = ts;
+          active = null;
+        } else {
+          active = { id: alerts.length + 1, createdAt: ts, resolvedAt: null, pointId: p.id, limit, moisture, simulated: true };
+          alerts.push(active);
+        }
+        streak = 0;
+      }
+    }
+    return station({ ...p, limit }, samples.at(-1) ?? null, samples, !!active, now);
+  });
+  return { points, alerts: alerts.sort((a, b) => b.createdAt - a.createdAt).slice(0, 12) };
+}
+
+export function dashboard(db: Db, requested: Source | "auto", minutes: number, now = Date.now()) {
+  const from = now - minutes * 60000;
+  const hardwareAlerts = listAlerts(db, { activeOnly: true, simulated: false, limit: 1000 }).length;
+  const stations = listPoints(db).sort((a, b) => b.kind.localeCompare(a.kind) || a.id.localeCompare(b.id));
+  const hasData = (sim: boolean) => stations.some(p => lastReadings(db, p.id, 1, sim).length > 0);
+  const source: Source = requested !== "auto" ? requested
+    : !hardwareAlerts && !hasData(false) && hasData(true) ? "simulated" : "hardware";
+  const base = { source, now, from, hardwareAlerts };
+  if (source === "demo") return { ...base, ...demonstration(now, from) };
+  const simulated = source === "simulated";
+  const points = stations.map(p => {
+    const rows = queryReadings(db, { pointId: p.id, from, simulated, limit: 10000, order: "asc" });
+    const latest = rows.at(-1) ?? lastReadings(db, p.id, 1, simulated)[0] ?? null;
+    return station(p, latest, rows, !!getOpenAlert(db, p.id, simulated), now);
+  });
+  return { ...base, points, alerts: listAlerts(db, { simulated, limit: 12 }) };
+}
+
+export type Dashboard = ReturnType<typeof dashboard>;
+export type StationData = Dashboard["points"][number];

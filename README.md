@@ -1,6 +1,7 @@
 <p align="center">
   <a href="https://feitonobrasil.dev.br"><img src="https://selo.feitonobrasil.dev.br/pt-br/colorido/1x.svg" alt="Feito no Brasil" height="56"></a>
 </p>
+
 # OREMETRIX
 
 Protótipo de **medição online da umidade de minério de ferro** para TCC do SENAI (demanda da Vale S/A).
@@ -10,15 +11,25 @@ Substitui a coleta manual de amostras com resultado tardio por medição contín
 
 ---
 
-## Status da entrega
+## Apresentação do protótipo
 
-| Etapa | Conteúdo | Situação |
-|---|---|---|
-| 1 | Backend Next.js + SQLite (`better-sqlite3`) + testes de calibração e API | **Implementada e testada** (`28/28` testes passando) |
-| 2 | Simulador (`scripts/simulator.ts` e `scripts/seed.ts`) | **Implementada e executada ponta a ponta** (alertas abrem e fecham no cenário `alert`) |
-| 3 | Painel web em pt-BR (Painel, Histórico, Calibração, Configurações) | **Implementada** (`typecheck` e `build` passando; UI ainda não validada visualmente no navegador) |
-| 4 | Firmware ESP32 (`firmware/`, PlatformIO / Arduino) | **Implementada** (`pio run` ainda não executado: precisa de PlatformIO instalado) |
-| 5 | `README.md` final e revisão | **Concluída** |
+1. Instale as dependências com `npm ci`, execute `npm run dev` e abra [o painel local](http://localhost:3000).
+2. Selecione **Demonstração** no painel. A série didática é gerada sob demanda, sem gravar medições, alterar a calibração ou acionar o ESP32. O selo **SIMULADO** identifica os dados. O botão no canto superior ativa a tela cheia nos navegadores compatíveis.
+3. Clique em um cartão para destacar um ponto no gráfico e clique novamente para comparar todos. Alterne entre 5 min, 15 min e 1 h. A linha tracejada representa o limite atual. As ilustrações identificam o tipo do ponto, sem medir volume ou geometria.
+4. Para exercitar o fluxo real de gravação com dados fictícios, saia da demonstração, rode `npm run sim:alert` em outro terminal e escolha **Simulador**. A tela **Histórico** filtra a origem e exibe até 1.000 linhas. O CSV inclui todo o filtro, com horários em UTC. A demonstração independente não aparece no histórico.
+5. Em **Calibração → Validação em estufa**, compare percentuais medidos pelo sensor e pela estufa nas mesmas amostras, reservadas para validação. Informe o ponto, o lote e a data. Salve o relatório pelo diálogo de impressão antes de sair da página. Os dados desta aba são temporários.
+
+O modo automático prefere hardware sempre que há histórico do ESP32 ou um alerta de hardware em aberto. O simulador é selecionado automaticamente apenas quando só há leituras simuladas. Cada origem mantém sua própria série e seus alertas. O painel sinaliza leituras com mais de 15 segundos, perda de conexão e recuperação antes do fechamento de um alerta. A API do firmware continua a mesma.
+
+### Validação experimental
+
+O erro de cada par é a umidade do sensor menos a da estufa. O relatório informa o erro absoluto médio (MAE), a raiz do erro quadrático médio (RMSE) e o viés médio em pontos percentuais. O R² preditivo é calculado como `1 − soma(erro²) / soma((referência − média das referências)²)`. Pode ser negativo e fica indefinido para referências constantes. Os valores iniciais na aba de ajuste são ilustrativos. Use dados independentes para avaliar o desempenho após a calibração.
+
+### Acesso e atualização
+
+- Sem senha configurada, as operações administrativas ficam restritas a solicitações com host local. Essa restrição depende do cabeçalho Host e não autentica usuários. Use somente em bancada de confiança.
+- Para exigir autenticação nas alterações de pontos e calibrações, defina `OREMETRIX_ADMIN_PASSWORD` em `.env.local` e reinicie o servidor. O navegador solicitará o usuário `admin` e a senha por HTTP Basic. Use HTTPS fora do computador local. A consulta à chave do firmware continua restrita ao host local e também exige a senha quando configurada. Leituras e histórico do painel continuam públicos na rede. Não exponha o protótipo à internet.
+- Na primeira abertura de um banco antigo, o sistema substitui a restrição de alerta único por ponto pela unicidade por ponto e origem. Preserva os registros históricos com suas marcações originais. Não é possível reclassificar com segurança alertas antigos que tenham misturado origens. Antes de atualizar uma bancada em uso, salve uma cópia de segurança consistente do SQLite e evite executar duas versões no mesmo banco.
 
 ---
 
@@ -49,7 +60,7 @@ Substitui a coleta manual de amostras com resultado tardio por medição contín
 └── data/                          # Diretório onde data/oremetrix.db é criado em tempo de execução
 ```
 
-Identidade visual configurada em `tailwind.config.js`, `src/app/globals.css` e `src/app/layout.tsx`: fundo azul-marinho `#0b1f3a`, destaque verde `#22c55e`, tipografia `Space Grotesk` (títulos) e `Inter` (corpo).
+Identidade visual configurada em `tailwind.config.js`, `src/app/globals.css` e `src/app/layout.tsx`: fundo azul-marinho `#0b1117`, destaque verde `#4de0b0`, tipografia `Space Grotesk` (títulos) e `Inter` (corpo).
 
 ---
 
@@ -63,7 +74,7 @@ Identidade visual configurada em `tailwind.config.js`, `src/app/globals.css` e `
 ### 1. Instalar dependências e rodar testes
 
 ```bash
-npm install
+npm ci
 npm test
 ```
 
@@ -158,7 +169,7 @@ pio device monitor -b 115200
 - Calcula `umidade_% = a * leitura_filtrada + b` (limitada a `0–100%`) e lê o DS18B20.
 - Sincroniza o relógio por NTP (`configTime`) e envia o timestamp em epoch ms com 64 bits. Se o NTP ainda não sincronizou, envia `ts = 0` e o servidor usa o próprio horário.
 - Envia `POST /api/readings` a cada **5 s** (`SEND_INTERVAL_MS = 5000`) com header `x-api-key` (timeouts de 3 s para conectar e 5 s para responder).
-- Reconecta ao Wi-Fi sem travar o loop (tentativa a cada 10 s) e mantém uma fila circular em RAM (`QUEUE_MAX_SIZE = 20`) que reenvia as leituras pendentes **em ordem** (até 5 por ciclo).
+- Tenta reconectar ao Wi-Fi a cada 10 s (a espera pode bloquear o loop por até 10 s) e mantém uma fila circular em RAM (`QUEUE_MAX_SIZE = 20`) que reenvia as leituras pendentes **em ordem** (até 5 por ciclo).
 - Consulta `GET /api/config/:deviceId` na inicialização e a cada **60 s**, persistindo `a` e `b` em memória não volátil (`Preferences`, namespace `"oremetrix"`).
 
 ---
@@ -177,10 +188,14 @@ Os coeficientes padrão de primeiro boot (`a = -0,005`, `b = 20`) são **apenas 
 
 ## API do Backend
 
+A coluna abaixo se refere à chave dos dispositivos. As permissões administrativas seguem a seção de acesso.
+
 | Método e rota | Header `x-api-key` | Descrição |
 |---|---|---|
 | `POST /api/readings` | Sim | Valida payload (`zod`), autentica chave, grava leitura e avalia regra de alerta |
-| `GET /api/readings?pointId=&from=&to=&limit=&order=` | Não | Consulta histórico (`from`/`to` em epoch ms ou ISO 8601; `limit` 1–10000, padrão 500; `order` `asc` ou `desc`) |
+| `GET /api/dashboard` | Não | Resumo do painel com `source=auto, hardware, simulated ou demo` e `minutes=5, 15 ou 60` |
+| `GET /api/readings?format=csv` | Não | Download em lotes com filtros de ponto, período e origem, em ordem decrescente |
+| `GET /api/readings?pointId=&from=&to=&limit=&order=&source=` | Não | Consulta histórico (`source` opcional, `hardware` ou `simulated`, `from`/`to` em epoch ms ou ISO 8601; `limit` 1–10000, padrão 500; `order` `asc` ou `desc`) |
 | `GET /api/config/:deviceId` | Sim | Retorna `{ a, b, limit }` vigentes para o dispositivo |
 | `GET /api/points` | Não | Lista pontos com última leitura, margem (`limit - moisture`), `alertOpen` e `status` |
 | `PUT /api/points/:id` | Não | Atualiza `name` e/ou `limit` (padrão `9,0%`) |
@@ -201,7 +216,7 @@ Quando faltou especificação explícita, foram adotadas as opções mais simple
 3. **Filtragem no ESP32 e persistência do valor reportado:** `raw` enviado no payload corresponde ao valor **já filtrado** (mediana de 15 + EMA α=0,2) usado no cálculo de `moisture`. O servidor persiste `moisture` como recebido.
 4. **Normalização de timestamp (`ts`):** esperado em epoch ms; se `ts` vier antes de 01/01/2020 (ESP32 sem NTP) ou mais de 10 min no futuro, o servidor substitui pelo horário do servidor e informa `tsSource: "servidor"`. O `main.cpp` chama `configTime()` (NTP) e envia 64 bits; sem sincronização enviaria `0`, e o servidor assume o horário dele.
 5. **Vínculo ponto ↔ dispositivo:** `POST /api/readings` exige que `deviceId` corresponda ao `pointId` cadastrado (`409` se divergir; `404` se o ponto não existir).
-6. **Histerese de alertas (anti falso alarme):** um alerta só abre após **3 leituras seguidas** estritamente `> limite` (valor exato no limite não abre), e só é resolvido após **3 leituras seguidas** `<= limite`. Há no máximo 1 alerta aberto por ponto.
+6. **Histerese de alertas (anti falso alarme):** um alerta só abre após **3 leituras seguidas** estritamente `> limite` (valor exato no limite não abre), e só é resolvido após **3 leituras seguidas** `<= limite`. Há no máximo 1 alerta aberto por ponto e origem. A recuperação exige três leituras dentro do limite na mesma origem.
 7. **Status do card:** `alerta` (alerta aberto) > `atencao` (umidade `> 90%` do limite ou acima do limite antes de completar 3 leituras) > `ok`; `sem_dados` quando não há leituras.
 8. **Calibração em duas etapas:** `POST /api/calibration` calcula e registra a regressão; a aplicação ao ponto (`POST /api/calibration/:id/apply`) é explícita e **não recalcula** leituras passadas.
 9. **Simulador desacoplado do gerenciador de processos Web:** a tela **Configurações** detecta automaticamente se há leituras simuladas recentes (últimos 15 s) para indicar status ativo/inativo e instrui a execução via CLI (`npm run sim` / `npm run sim:alert`), evitando gerenciar processos filhos a partir das rotas Next.js.
@@ -212,17 +227,15 @@ Quando faltou especificação explícita, foram adotadas as opções mais simple
 ## Limitações conhecidas e o que ficou de fora
 
 - **Botão interativo ligar/desligar simulador na tela Configurações:** o painel exibe o status do simulador e os comandos de terminal, mas **não possui** botão que inicie/encerre o processo `simulator.ts` diretamente pelo navegador.
-- **Compilação do firmware não verificada neste ambiente:** o `pio` (PlatformIO CLI) não está instalado nesta máquina, portanto `pio run` ainda precisa ser executado em um ambiente com PlatformIO para confirmar a compilação.
-- **Sem autenticação no painel web:** rotas administrativas (`PUT /api/points/:id`, `POST /api/calibration` e `/apply`) são abertas; só a chave de API tem a trava de `localhost`, que **não é autenticação** (o cabeçalho `Host` pode ser forjado). Uso exclusivo em rede local/bancada — **não expor à internet**.
 - **Modelo físico simplificado:** calibração linear simples por ponto, sem compensação automática por temperatura (o DS18B20 apenas registra/exibe °C), sem validação com minério real e sem rotina automática de retenção/limpeza de dados antigos no SQLite.
 - **Simulador lê a calibração só ao iniciar:** se a calibração de um ponto mudar com o simulador rodando, reinicie-o.
-- **Segredos:** o `.gitignore` agora exclui `data/`, `.env*`, `firmware/include/secrets.h`, `node_modules/` e `.next/`. (Antes não existia, apesar de o README dizer que existia.)
+- **Segredos:** o `.gitignore` agora exclui `data/`, `.env*`, `firmware/include/secrets.h`, `node_modules/` e `.next/`.
 
 ---
 
-## O que foi (e o que não foi) verificado
+## Verificação
 
-- ✅ **`npm test`:** 28/28 testes passando (`calibration`, `api` e `http`).
-- ✅ **`npm run typecheck` e `npm run build`:** passando.
-- ✅ **Execução ponta a ponta:** servidor + `npm run sim:alert --fast`: alertas abrem e fecham; chave de API devolve `403` fora de `localhost`; calibração com `R² < 0,95` é recusada sem `force=1`.
-- ⚠️ **Não verificado:** aparência das telas no navegador e compilação do firmware (`pio run`, PlatformIO ausente). O firmware foi revisado, mas nunca compilado nem gravado em placa.
+- `npm test` executa 34 testes de API, migração, alertas, calibração, validação e CSV.
+- `npm run typecheck` e `npm run build` verificam o TypeScript e a compilação do Next.js.
+- As telas foram verificadas no Chromium em larguras de 320 a 1.366 px. O teste de exportação recuperou as 1.103 leituras de um ponto.
+- `pio run` compilou o firmware para `esp32dev` com Espressif 32 9.0.0 e credenciais de exemplo, com avisos de compilação. Ainda faltam o teste em placa física e a validação com minério real.

@@ -2,39 +2,55 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState, useEffect } from "react";
+import { LayoutDashboard, History, SlidersHorizontal, Settings, Maximize, Minimize, Clock3 } from "lucide-react";
 
 const links = [
-  { href: "/", label: "Painel" },
-  { href: "/historico", label: "Histórico" },
-  { href: "/calibracao", label: "Calibração" },
-  { href: "/configuracoes", label: "Configurações" },
+  { href: "/", label: "Painel", Icon: LayoutDashboard },
+  { href: "/historico", label: "Histórico", Icon: History },
+  { href: "/calibracao", label: "Calibração", Icon: SlidersHorizontal },
+  { href: "/configuracoes", label: "Configurações", Icon: Settings },
 ];
 
 export function Navbar() {
   const pathname = usePathname();
-
+  const [clock, setClock] = useState("");
+  const [full, setFull] = useState(false);
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    const tick = () => setClock(new Date().toLocaleTimeString("pt-BR"));
+    const sync = () => setFull(!!document.fullscreenElement);
+    setSupported(document.fullscreenEnabled);
+    tick();
+    sync();
+    const timer = setInterval(tick, 1000);
+    document.addEventListener("fullscreenchange", sync);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("fullscreenchange", sync);
+    };
+  }, []);
+  const label = full ? "Sair da tela cheia" : "Tela cheia";
   return (
-    <nav className="bg-navy-900/80 border-b border-white/10 backdrop-blur-sm sticky top-0 z-50">
-      <div className="max-w-7xl mx-auto px-4 flex items-center justify-between h-14">
-        <Link href="/" className="font-display text-xl font-bold text-accent tracking-tight">
-          OREMETRIX
-        </Link>
-        <div className="flex gap-1">
-          {links.map(({ href, label }) => (
-            <Link
-              key={href}
-              href={href}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                pathname === href
-                  ? "bg-accent/15 text-accent"
-                  : "text-slate-300 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              {label}
+    <header className="topbar">
+      <div className="shell bar-inner">
+        <Link href="/" className="brand"><img src="/icon.svg" width="35" height="35" alt="" />OREMETRIX</Link>
+        <nav aria-label="Navegação principal">
+          {links.map(({ href, label, Icon }) => (
+            <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}>
+              <Icon size={17} />{label}
             </Link>
           ))}
+        </nav>
+        <div className="clock"><Clock3 size={16} />{clock}
+          {supported && <button title={label} aria-label={label} onClick={async () => {
+            try {
+              if (full) await document.exitFullscreen();
+              else await document.documentElement.requestFullscreen();
+            } catch { setSupported(false); }
+          }}>{full ? <Minimize size={17}/> : <Maximize size={17}/>}</button>}
         </div>
       </div>
-    </nav>
+    </header>
   );
 }

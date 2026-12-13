@@ -34,24 +34,45 @@ export default function ConfiguracoesPage() {
       })
       .catch(() => {});
 
-    // Lê a chave de API do banco (via settings endpoint)
-    fetch("/api/settings/api-key")
-      .then((r) => r.json())
-      .then((d) => setApiKey(d.apiKey ?? ""))
-      .catch(() => {});
   }, []);
+
+  const accessKey = async (copy: boolean) => {
+    if (showKey && !copy) {
+      setShowKey(false);
+      setApiKey("");
+      return;
+    }
+    try {
+      const res = await fetch("/api/settings/api-key", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data.apiKey) {
+        setMessage({ type: "err", text: data.message ?? "Chave indisponível." });
+        return;
+      }
+      if (copy) {
+        await navigator.clipboard.writeText(data.apiKey);
+        setMessage({ type: "ok", text: "Chave copiada!" });
+      } else {
+        setApiKey(data.apiKey);
+        setShowKey(true);
+        setMessage(null);
+      }
+    } catch {
+      setMessage({ type: "err", text: "Não foi possível acessar a chave ou a área de transferência." });
+    }
+  };
 
   // Detectar se o simulador está rodando (se últimas leituras são simuladas e recentes)
   useEffect(() => {
     const check = async () => {
       try {
-        const res = await fetch("/api/readings?limit=5&order=desc");
+        const res = await fetch("/api/readings?limit=1&order=desc&source=simulated");
         const data = await res.json();
         const recent = data.readings?.filter(
           (r: any) => r.simulated && Date.now() - r.ts < 15000,
         );
         setSimRunning(recent?.length > 0);
-      } catch {}
+      } catch { setSimRunning(false); }
     };
     check();
     const interval = setInterval(check, 5000);
@@ -121,21 +142,21 @@ export default function ConfiguracoesPage() {
       {/* Chave de API */}
       <div className="card mb-6">
         <h2 className="font-display text-lg font-semibold mb-3">Chave de API</h2>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center flex-wrap gap-3">
           <code
-            className={`bg-navy-700 px-3 py-2 rounded text-sm font-mono flex-1 ${showKey ? "text-slate-200" : "text-transparent select-none"}`}
+            className={`bg-navy-700 px-3 py-2 rounded text-sm font-mono break-all min-w-[130px] flex-1 ${showKey ? "text-slate-200" : "text-transparent select-none"}`}
             style={!showKey ? { textShadow: "0 0 8px rgba(255,255,255,0.3)" } : undefined}
           >
-            {showKey ? apiKey : "•".repeat(48)}
+            {showKey ? apiKey : "•".repeat(16)}
           </code>
           <button
-            onClick={() => setShowKey(!showKey)}
+            onClick={() => accessKey(false)}
             className="text-sm text-accent hover:text-accent-light transition-colors"
           >
             {showKey ? "Ocultar" : "Mostrar"}
           </button>
           <button
-            onClick={() => { navigator.clipboard.writeText(apiKey); setMessage({ type: "ok", text: "Chave copiada!" }); }}
+            onClick={() => accessKey(true)}
             className="text-sm text-slate-400 hover:text-slate-200 transition-colors"
           >
             Copiar
@@ -154,18 +175,18 @@ export default function ConfiguracoesPage() {
             <div key={p.id} className="flex flex-wrap items-end gap-3 p-3 bg-white/5 rounded-lg">
               <div className="font-mono text-sm text-slate-400 w-12">{p.id}</div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Nome</label>
+                <label htmlFor={`name-${p.id}`} className="block text-xs text-slate-400 mb-1">Nome</label>
                 <input
-                  type="text"
+                  type="text" id={`name-${p.id}`}
                   value={editingName[p.id] ?? p.name}
                   onChange={(e) => setEditingName({ ...editingName, [p.id]: e.target.value })}
                   className="bg-navy-700 border border-white/15 rounded px-2 py-1.5 text-sm text-slate-100 w-40"
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Limite (%)</label>
+                <label htmlFor={`limit-${p.id}`} className="block text-xs text-slate-400 mb-1">Limite (%)</label>
                 <input
-                  type="number"
+                  type="number" id={`limit-${p.id}`}
                   step="0.1"
                   value={editingLimit[p.id] ?? p.limit}
                   onChange={(e) => setEditingLimit({ ...editingLimit, [p.id]: e.target.value })}

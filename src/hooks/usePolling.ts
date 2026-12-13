@@ -1,59 +1,47 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useEffect, useState } from "react";
 
-/**
- * Hook que busca dados de uma URL a cada `intervalMs` milissegundos.
- * Pausa quando a aba está oculta para economizar recursos.
- */
+/** Uma requisição por vez. Cancela respostas pendentes ao trocar a origem ou ocultar a aba. */
 export function usePolling<T>(url: string, intervalMs = 2000) {
   const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await fetch(url, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      setData(json);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro desconhecido");
-    }
-  }, [url]);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    let running = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let request: AbortController | undefined;
 
-    const tick = async () => {
-      if (!running) return;
-      await fetchData();
-      // Aba oculta: não agenda a próxima rodada (o evento de visibilidade retoma o ciclo).
-      if (running && !document.hidden) {
-        clearTimeout(timeoutRef.current);
-        timeoutRef.current = setTimeout(tick, intervalMs);
+    async function tick() {
+      clearTimeout(timer);
+      request?.abort();
+      if (document.hidden) return;
+      const current = new AbortController();
+      request = current;
+      const timeout = setTimeout(() => current.abort(), 8000);
+      try {
+        const res = await fetch(url, { cache: "no-store", signal: current.signal });
+        if (!res.ok) throw new Error(String(res.status));
+        const json = await res.json();
+        if (request === current) {
+          setData(json);
+          setError(false);
+        }
+      } catch {
+        if (request === current) setError(true);
+      } finally {
+        clearTimeout(timeout);
+        if (request === current && !document.hidden) timer = setTimeout(tick, intervalMs);
       }
-    };
-
+    }
     tick();
-
-    const onVisChange = () => {
-      if (document.hidden) {
-        clearTimeout(timeoutRef.current);
-      } else {
-        clearTimeout(timeoutRef.current);
-        tick();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisChange);
-
+    document.addEventListener("visibilitychange", tick);
     return () => {
-      running = false;
-      clearTimeout(timeoutRef.current);
-      document.removeEventListener("visibilitychange", onVisChange);
+      document.removeEventListener("visibilitychange", tick);
+      clearTimeout(timer);
+      request?.abort();
+      request = undefined;
     };
-  }, [fetchData, intervalMs]);
+  }, [url, intervalMs]);
 
-  return { data, error, refetch: fetchData };
+  return { data, error };
 }

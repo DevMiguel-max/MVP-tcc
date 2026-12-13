@@ -144,6 +144,9 @@ export function insertReading(
 }
 
 export interface ReadingsQuery {
+  simulated?: boolean;
+  before?: { ts: number; id: number };
+  maxId?: number;
   pointId?: string;
   from?: number;
   to?: number;
@@ -158,6 +161,18 @@ export function queryReadings(db: Db, q: ReadingsQuery): Reading[] {
   if (q.pointId) {
     where.push("point_id = ?");
     params.push(q.pointId);
+  }
+  if (q.simulated !== undefined) {
+    where.push("simulated = ?");
+    params.push(Number(q.simulated));
+  }
+  if (q.maxId !== undefined) {
+    where.push("id <= ?");
+    params.push(q.maxId);
+  }
+  if (q.before) {
+    where.push("(ts, id) < (?, ?)");
+    params.push(q.before.ts, q.before.id);
   }
   if (q.from !== undefined) {
     where.push("ts >= ?");
@@ -175,11 +190,8 @@ export function queryReadings(db: Db, q: ReadingsQuery): Reading[] {
 }
 
 /** As últimas `n` leituras do ponto, da mais nova para a mais antiga. */
-export function lastReadings(db: Db, pointId: string, n: number): Reading[] {
-  const rows = db
-    .prepare("SELECT * FROM readings WHERE point_id = ? ORDER BY ts DESC, id DESC LIMIT ?")
-    .all(pointId, n) as ReadingRow[];
-  return rows.map(toReading);
+export function lastReadings(db: Db, pointId: string, n: number, simulated?: boolean): Reading[] {
+  return queryReadings(db, { pointId, simulated, limit: n, order: "desc" });
 }
 
 export function latestReading(db: Db, pointId: string): Reading | null {
@@ -210,10 +222,10 @@ function toAlert(r: AlertRow): Alert {
   };
 }
 
-export function getOpenAlert(db: Db, pointId: string): Alert | null {
+export function getOpenAlert(db: Db, pointId: string, simulated: boolean): Alert | null {
   const row = db
-    .prepare("SELECT * FROM alerts WHERE point_id = ? AND resolved_at IS NULL")
-    .get(pointId) as AlertRow | undefined;
+    .prepare("SELECT * FROM alerts WHERE point_id = ? AND simulated = ? AND resolved_at IS NULL")
+    .get(pointId, Number(simulated)) as AlertRow | undefined;
   return row ? toAlert(row) : null;
 }
 
@@ -231,12 +243,16 @@ export function resolveAlert(db: Db, id: number, resolvedAt: number): void {
   db.prepare("UPDATE alerts SET resolved_at = ? WHERE id = ? AND resolved_at IS NULL").run(resolvedAt, id);
 }
 
-export function listAlerts(db: Db, q: { pointId?: string; activeOnly?: boolean; limit: number }): Alert[] {
+export function listAlerts(db: Db, q: { pointId?: string; simulated?: boolean; activeOnly?: boolean; limit: number }): Alert[] {
   const where: string[] = [];
   const params: unknown[] = [];
   if (q.pointId) {
     where.push("point_id = ?");
     params.push(q.pointId);
+  }
+  if (q.simulated !== undefined) {
+    where.push("simulated = ?");
+    params.push(Number(q.simulated));
   }
   if (q.activeOnly) where.push("resolved_at IS NULL");
   const w = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";

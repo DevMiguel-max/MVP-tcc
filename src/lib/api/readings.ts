@@ -1,3 +1,4 @@
+import { exportCsv } from "../csv";
 import { evaluateAlert } from "../alert-engine";
 import { fail, guard, issuesOf, json, parseInstant, readJson, requireApiKey } from "../http";
 import { getPoint, insertReading, queryReadings, withTransaction } from "../repo";
@@ -44,7 +45,7 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
         moisture: p.moisture,
         simulated: p.simulated,
       });
-      return { id, alert: evaluateAlert(db, point) };
+      return { id, alert: evaluateAlert(db, point, p.simulated) };
     });
 
     return json({ ok: true, id: result.id, ts, tsSource: source, alert: result.alert }, 201);
@@ -79,6 +80,12 @@ export function getReadings(req: Request, db: Db): Promise<Response> {
       return fail(404, "ponto_desconhecido", `O ponto ${pointId} não existe.`);
     }
 
-    return json({ readings: queryReadings(db, { pointId, from, to, limit, order }) });
+    const source = sp.get("source");
+    if (source && source !== "hardware" && source !== "simulated") {
+      return fail(422, "parametro_invalido", "Origem desconhecida.");
+    }
+    const filters = { pointId, from, to, simulated: source ? source === "simulated" : undefined };
+    if (sp.get("format") === "csv") return exportCsv(db, filters);
+    return json({ readings: queryReadings(db, { ...filters, limit, order }) });
   });
 }

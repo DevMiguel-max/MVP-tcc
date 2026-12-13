@@ -1,6 +1,6 @@
 import { getDb } from "@/lib/db";
 import { getSetting } from "@/lib/repo";
-import { fail, guard, isLocalRequest, json } from "@/lib/http";
+import { adminGuard, fail, guard, isLocalRequest, json } from "@/lib/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +11,8 @@ export async function GET(req: Request) {
     if (!isLocalRequest(req)) {
       return fail(403, "somente_local", "A chave de API só pode ser consultada pelo computador que roda o servidor (localhost).");
     }
+    const denied = adminGuard(req);
+    if (denied) return denied;
     const db = getDb();
     const apiKey = getSetting(db, "api_key") ?? "";
     return json({ apiKey });

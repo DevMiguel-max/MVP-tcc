@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { SimulatedBadge } from "@/components/SimulatedBadge";
 
 interface Reading {
@@ -27,6 +27,11 @@ export default function HistoricoPage() {
   const [to, setTo] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const [source, setSource] = useState("");
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [more, setMore] = useState(false);
+
   // Carrega pontos
   useEffect(() => {
     fetch("/api/points")
@@ -35,50 +40,33 @@ export default function HistoricoPage() {
       .catch(() => {});
   }, []);
 
-  const fetchReadings = useCallback(async () => {
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (selectedPoint) params.set("pointId", selectedPoint);
-    if (from) params.set("from", new Date(from).getTime().toString());
-    if (to) params.set("to", new Date(to).getTime().toString());
-    params.set("limit", "1000");
-    params.set("order", "desc");
-
-    try {
-      const res = await fetch(`/api/readings?${params}`);
-      const data = await res.json();
-      setReadings(data.readings ?? []);
-    } catch {
-      setReadings([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedPoint, from, to]);
+  const params = new URLSearchParams();
+  if (selectedPoint) params.set("pointId", selectedPoint);
+  if (source) params.set("source", source);
+  if (from) params.set("from", String(new Date(from).getTime()));
+  if (to) params.set("to", String(new Date(to).getTime() + 59999));
+  const query = params.toString();
 
   useEffect(() => {
-    fetchReadings();
-  }, [fetchReadings]);
-
-  // Exportar CSV
-  const exportCSV = () => {
-    const header = "Ponto,Dispositivo,Data/Hora,Raw,Umidade (%),Temperatura (°C),Simulado\n";
-    const rows = readings.map((r) =>
-      [
-        r.pointId,
-        r.deviceId,
-        new Date(r.ts).toISOString(),
-        r.raw,
-        r.moisture.toFixed(2),
-        r.tempC !== null ? r.tempC.toFixed(1) : "",
-        r.simulated ? "SIM" : "NÃO",
-      ].join(","),
-    );
-    const blob = new Blob(["\uFEFF" + header + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `oremetrix_historico_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-  };
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    fetch(`/api/readings?limit=1001&order=desc&${query}`, { signal: controller.signal })
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message);
+        if (controller.signal.aborted) return;
+        setMore(data.readings.length > 1000);
+        setReadings(data.readings.slice(0, 1000));
+      })
+      .catch(err => {
+        if (controller.signal.aborted) return;
+        setReadings([]);
+        setError(err instanceof TypeError ? "Falha de conexão. Tente novamente." : err.message);
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [query, refresh]);
 
   return (
     <div>
@@ -106,6 +94,15 @@ export default function HistoricoPage() {
             </select>
           </div>
           <div>
+            <label htmlFor="origin" className="block text-xs text-slate-400 mb-1">Origem</label>
+            <select id="origin" value={source} onChange={e => setSource(e.target.value)}
+              className="bg-navy-700 border border-white/15 rounded-lg px-3 py-2 text-sm">
+              <option value="">Todas</option>
+              <option value="hardware">Hardware</option>
+              <option value="simulated">Simulador</option>
+            </select>
+          </div>
+          <div>
             <label htmlFor="from-date" className="block text-xs text-slate-400 mb-1">
               De
             </label>
@@ -130,15 +127,15 @@ export default function HistoricoPage() {
             />
           </div>
           <button
-            onClick={fetchReadings}
+            onClick={() => setRefresh(n => n + 1)}
             disabled={loading}
             className="bg-accent hover:bg-accent-dark text-navy font-semibold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
           >
             {loading ? "Buscando…" : "Buscar"}
           </button>
           <button
-            onClick={exportCSV}
-            disabled={readings.length === 0}
+            onClick={() => { window.location.href = `/api/readings?format=csv&${query}`; }}
+            disabled={loading || readings.length === 0}
             className="border border-accent/50 text-accent hover:bg-accent/10 font-semibold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-30"
           >
             Exportar CSV
@@ -148,11 +145,12 @@ export default function HistoricoPage() {
 
       {/* Tabela */}
       <div className="card overflow-x-auto">
-        {readings.length === 0 ? (
+        {loading ? <p role="status">Buscando leituras…</p> : error ?
+          <p role="alert" className="danger">{error}</p> : readings.length === 0 ? (
           <p className="text-center text-slate-500 py-8">Nenhuma leitura encontrada.</p>
         ) : (
           <>
-            <div className="text-xs text-slate-400 mb-3">{readings.length} leituras</div>
+            <div className="text-xs text-slate-400 mb-3">{more ? "Exibindo as 1.000 leituras mais recentes. O CSV inclui todo o período filtrado." : readings.length + " leituras"}</div>
             <table className="data-table">
               <thead>
                 <tr>
