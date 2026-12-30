@@ -14,6 +14,8 @@
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
 #include <esp_random.h>
+#include <esp_sntp.h>
+#include <atomic>
 #include <Preferences.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -57,7 +59,10 @@ int queueHead = 0;
 int queueCount = 0;
 RetryWindow retry;
 bool resync = false;
-unsigned long invalidSamples = 0, overflowLosses = 0;
+unsigned long invalidSamples = 0, overflowLosses = 0, startupLosses = 0;
+unsigned long cycle = 0, failures = 0;
+int maxQueue = 0, lastPost = 0, lastConfig = 0;
+std::atomic<bool> synced{false};
 
 unsigned long lastSendMs = 0;
 unsigned long lastWifiAttemptMs = 0;
@@ -155,6 +160,7 @@ void enqueue(float raw, float tempC, float moisture, uint64_t ts) {
     snprintf(q.sampleId + i * 8, 9, "%08lx", (unsigned long)esp_random());
   }
   queueCount++;
+  if (queueCount > maxQueue) maxQueue = queueCount;
 }
 
 void dequeue() {
@@ -206,7 +212,9 @@ void drainQueue() {
   if (WiFi.status() != WL_CONNECTED || resync || !retry.ready(millis())) return;
   for (int i = 0; i < 5 && queueCount > 0; ++i) {
     const int code = sendReading(offlineQueue[queueHead]);
+    lastPost = code;
     const Delivery result = classifyDelivery(code);
+    if (result != Delivery::Accepted) ++failures;
     if (result == Delivery::Retry || result == Delivery::Reconfigure) {
       resync = result == Delivery::Reconfigure;
       retry.defer(millis(), resync);
@@ -227,6 +235,7 @@ void drainQueue() {
  */
 bool fetchConfig() {
   bool valid = false;
+  lastConfig = 0;
   if (WiFi.status() != WL_CONNECTED) return false;
 
   NetworkClientSecure client;
@@ -238,6 +247,7 @@ bool fetchConfig() {
   }
 
   int code = http.GET();
+  lastConfig = code;
   if (code == 200) {
     JsonDocument doc;
     DeserializationError err = deserializeJson(doc, http.getString());
@@ -293,12 +303,23 @@ void setup() {
   connectWiFi();
 
   // O relógio permite verificar a validade do certificado e datar as leituras.
+  esp_sntp_set_time_sync_notification_cb([](struct timeval *) { synced.store(true); });
   configTime(0, 0, "pool.ntp.org", "time.google.com");
 
   // O loop aguarda Wi-Fi e sincronização do relógio antes da primeira conexão TLS.
 }
 
 // ── Loop ─────────────────────────────────────────────────────
+
+// Apenas campos numéricos. Sem corpo HTTP, URL, SSID ou credenciais.
+void diagnostics(unsigned long started, bool clockReady) {
+  Serial.printf("[diag] ciclo=%lu wifi=%d hora=%d ntp=%d configReady=%d resync=%d "
+                "get=%d post=%d fila=%d pico=%d invalidas=%lu excesso=%lu inicio=%lu "
+                "erros=%lu espera_ms=%lu ciclo_ms=%lu\n",
+                ++cycle, WiFi.status() == WL_CONNECTED, clockReady, synced.load(), configReady,
+                resync, lastConfig, lastPost, queueCount, maxQueue, invalidSamples, overflowLosses,
+                startupLosses, failures, retry.waitMs, millis() - started);
+}
 
 void loop() {
   unsigned long now = millis();
@@ -318,6 +339,7 @@ void loop() {
     const bool valid = fetchConfig();
     lastConfigFetchMs = millis();
     if (!valid) {
+      ++failures;
       resync = true;
       retry.defer(lastConfigFetchMs, true);
     } else {
@@ -345,6 +367,8 @@ void loop() {
 
     // Não atribua o horário da reconexão a uma amostra sem hora conhecida.
     if (!clockReady || !configReady) {
+      ++startupLosses;
+      diagnostics(now, clockReady);
       Serial.println("[leitura] Aguardando hora e configuração do servidor. Amostra local descartada.");
       return;
     }
@@ -360,6 +384,7 @@ void loop() {
     // O identificador permanece o mesmo se o servidor gravar e a resposta se perder.
     enqueue(rawFiltered, tempC, moisture, tsMs);
     drainQueue();
+    diagnostics(now, clockReady);
   }
   delay(100);
 }

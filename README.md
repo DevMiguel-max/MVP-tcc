@@ -75,7 +75,7 @@ A porta vem da origem (443 por padrão). Sem `OREMETRIX_BIND`, a escuta fica em 
 - **Automático** prefere hardware se houver histórico ou alerta de hardware aberto. A simulação só entra automaticamente quando há dados simulados sem histórico ou alerta de hardware.
 - **Histórico** filtra ponto, origem e período. A tela exibe até 1.000 leituras. O CSV exporta todo o filtro em UTC. No painel, clique em um cartão para isolar a série no gráfico. A linha tracejada representa o limite atual.
 
-Os alertas usam as últimas três leituras da mesma origem e ponto. Três valores acima do limite abrem um alerta e três no limite ou abaixo dele o encerram. O limite inicial de 9% é ilustrativo. Ajuste-o com o responsável pelo processo. O valor atribuído ao dispositivo é o informado pela placa. Uma chave válida por si só não comprova a exatidão física da medição.
+Os alertas separam ponto e origem. Três leituras atuais consecutivas com risco acima do limite abrem um alerta. Em hardware, o risco considera o maior valor entre o declarado e o recalculado. Um alerta preventivo pede inspeção. Só três leituras coerentes da revisão vigente acima do limite o validam e só três coerentes no limite ou abaixo o encerram. A simulação mantém sua regra independente. O limite inicial de 9% é ilustrativo. Uma chave válida por si só não comprova a exatidão física da medição.
 
 ## Cadastrar uma pilha ou esteira
 
@@ -134,6 +134,8 @@ O firmware usa a mediana de 15 amostras do ADC e média móvel exponencial com f
 
 Após ligar, o ESP32 aguarda o relógio e a primeira configuração HTTPS válida. Até lá, descarta as amostras locais. Depois consulta os coeficientes a cada 60 segundos, com intervalo nominal de coleta de 5 segundos. O tempo das operações de rede pode atrasar a coleta. A fila em RAM comporta 20 leituras e descarta a mais antiga quando cheia. Reiniciar a placa apaga essa fila. Cada repetição conserva o mesmo `sampleId`, evitando contagem dupla quando a resposta se perde.
 
+O [roteiro de bancada](docs/bancada.md) explica o diagnóstico serial, a recuperação da fila e a validação com amostras independentes. Antes de atualizar, guarde uma cópia verificada com o software anterior. As novas colunas e índices são aditivos. Registros legados continuam no histórico e não contam como sinal atual. Para reverter com segurança, teste a versão anterior sobre uma cópia anterior em destino separado e preserve o banco mais recente para conciliação.
+
 ## Calibrar e verificar a precisão
 
 ![Tela de calibração com cinco pares de exemplo, gráfico de dispersão e reta ajustada](docs/imagens/calibracao.png)
@@ -143,7 +145,7 @@ Após ligar, o ESP32 aguarda o relógio e a primeira configuração HTTPS válid
 1. Separe amostras na faixa de trabalho. Para cada uma, registre a leitura bruta estabilizada e a umidade obtida em estufa pelo método adotado pelo laboratório.
 2. Em **Calibração**, selecione o ponto e insira pelo menos três pares. Prefira cinco ou mais distribuídos pela faixa. Os coeficientes iniciais `a = -0,005` e `b = 20` são ilustrativos.
 3. Clique em **Calcular Regressão**. Confira a reta, os avisos e o R² antes de aplicar. R² abaixo de 0,95 ou inclinação não negativa exigem revisão e confirmação de um administrador para aplicar uma exceção. A aplicação altera o ponto e preserva os registros anteriores. A placa ainda precisa obter a configuração.
-4. O painel sinaliza estimativa se não há ajuste, se o ajuste está fora desses critérios, se a leitura antecede a aplicação ou se a umidade informada difere do cálculo vigente em mais de 0,05 ponto percentual. Essa tolerância de software serve para indicar possível divergência entre configurações.
+4. O servidor recalcula a umidade com a reta válida aplicada ao ponto. A leitura fica provisória sem ajuste válido, com versão ausente ou diferente, antes da aplicação, nos extremos do ADC, fora da faixa calculada de 0 a 100%, com diferença maior que 0,05 ponto percentual ou em lados distintos do limite. Uma exceção de calibração fora dos critérios não habilita liberação confiável.
 5. Em **Validação em estufa**, use amostras independentes. Identifique ponto, lote e data. A diferença usada é sensor menos estufa. MAE, RMSE e viés usam pontos percentuais. R² preditivo pode ser negativo e fica indefinido quando a referência é constante. Imprima ou salve o relatório antes de sair, pois os dados dessa aba são temporários.
 
 O ajuste matemático isolado não comprova precisão em campo. Até validação com minério real, trate leituras e alertas como experimentais.
@@ -181,6 +183,10 @@ Requisições com corpo JSON usam `Content-Type: application/json` e até 16 KiB
 | `POST /readings` | Chave da placa vinculada ao ponto ou credencial de simulação para dados simulados |
 
 O dispositivo envia `x-api-key`, com `deviceId`, `pointId`, `raw`, `moisture`, `ts` em milissegundos e `tempC` opcional no JSON. O firmware inclui `sampleId` com 32 dígitos hexadecimais minúsculos. Clientes que omitem esse campo não têm deduplicação por identificador. A API substitui datas anteriores a 2020 ou mais de dez minutos no futuro pelo horário de recebimento e sinaliza a origem em `tsSource`.
+
+Quando há ajuste, o GET de configuração inclui `calibrationVersion` (revisão crescente por ponto, em milissegundos). O firmware preserva essa versão na fila e a envia no POST. Clientes antigos podem continuar enviando dados sem versão, identificados como provisórios. O histórico guarda `deviceTs` original, `receivedAt`, umidade declarada, eventual recálculo e versões. Para incluir esses detalhes no CSV, use `format=csv&details=1`.
+
+Somente `timing=live` atualiza o painel e os alertas. O relógio deve estar a até 15 s do recebimento, sem substituição de data, e avançar em relação à última leitura atual do ponto e origem. As demais ficam no histórico como `clock`, `backlog` ou `out_of_order`. Intervalos superiores a 15 s quebram a sequência. Após uma anomalia temporal, são necessárias três novas leituras elegíveis para confirmar ou encerrar o alerta.
 
 ## Verificação do software
 
