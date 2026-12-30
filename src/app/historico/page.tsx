@@ -3,17 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRole } from "@/components/AccessGate";
 import { SimulatedBadge } from "@/components/SimulatedBadge";
-
-interface Reading {
-  id: number;
-  pointId: string;
-  deviceId: string;
-  ts: number;
-  raw: number;
-  tempC: number | null;
-  moisture: number;
-  simulated: boolean;
-}
+import type { Reading } from "@/lib/types";
 
 interface PointOption {
   id: string;
@@ -159,7 +149,7 @@ export default function HistoricoPage() {
               <thead>
                 <tr>
                   <th>Ponto</th>
-                  <th>Data/Hora</th>
+                  <th>Data/Hora</th><th>Recebimento e tempo</th>
                   <th>Umidade (%)</th>
                   <th>Raw</th>
                   <th>Temp (°C)</th>
@@ -170,7 +160,12 @@ export default function HistoricoPage() {
                 {readings.map((r) => (
                   <tr key={r.id}>
                     <td className="font-medium">{r.pointId}</td>
-                    <td>{new Date(r.ts).toLocaleString("pt-BR")}</td>
+                    <td>{new Date(r.ts).toLocaleString("pt-BR")}
+                      {r.deviceTs !== null && r.deviceTs !== r.ts && <div>Placa (ms) {r.deviceTs}</div>}
+                    </td>
+                    <td>{new Date(r.receivedAt).toLocaleString("pt-BR")} · {{
+                      live: "Em tempo", clock: "Relógio", backlog: "Atrasada", out_of_order: "Fora de ordem", legacy: "Legado",
+                    }[r.timing]}</td>
                     <td className="font-mono">{r.moisture.toFixed(2)}</td>
                     <td className="font-mono text-slate-400">{r.raw.toFixed(1)}</td>
                     <td>{r.tempC !== null ? r.tempC.toFixed(1) : "—"}</td>

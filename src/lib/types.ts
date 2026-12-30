@@ -34,7 +34,11 @@ export interface Point {
   calibratedAt: number | null;
 }
 
+export type Timing = "live" | "clock" | "backlog" | "out_of_order" | "legacy";
+
 export interface Reading {
+  deviceTs: number | null;
+  timing: Timing;
   id: number;
   pointId: string;
   deviceId: string;

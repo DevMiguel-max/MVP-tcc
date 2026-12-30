@@ -14,5 +14,8 @@ export const CONSECUTIVE_READINGS = 3;
 /** Acima de 90% do limite o ponto fica em "atenção". */
 export const ATTENTION_RATIO = 0.9;
 
+/** Janela de sincronismo e frescor do painel, em milissegundos. */
+export const LIVE_WINDOW_MS = 15_000;
+
 /** Faixa do ADC de 12 bits do ESP32. */
 export const ADC_MAX = 4095;

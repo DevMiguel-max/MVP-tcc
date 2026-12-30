@@ -108,10 +108,21 @@ export const EXAMPLE_POINTS: { id: string; name: string; kind: PointKind; device
   { id: "C-01", name: "Correia 1", kind: "correia", deviceId: "esp32-c01" },
 ];
 
+// Colunas novas são opcionais. Linhas existentes não ganham hora ou confiança inventada.
+function addColumns(db: Db, table: string, definitions: string[]) {
+  const existing = db.prepare("PRAGMA table_info(" + table + ")").all() as { name: string }[];
+  for (const def of definitions) {
+    if (!existing.some(c => c.name === def.split(" ")[0])) db.exec("ALTER TABLE " + table + " ADD COLUMN " + def);
+  }
+}
+
 /** Migração atômica. A credencial global antiga perde a validade. */
 export function initDatabase(db: Db): void {
   withTransaction(db, () => {
     db.exec(SCHEMA_SQL);
+    addColumns(db, "readings", ["device_ts INTEGER", "timing TEXT"]);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_live_readings ON readings(point_id, simulated, ts, id) WHERE timing='live';
+      CREATE INDEX IF NOT EXISTS idx_recent_fault ON readings(point_id, simulated, id) WHERE timing <> 'live';`);
     const insert = db.prepare(
       `INSERT OR IGNORE INTO points (id, name, kind, device_id, limit_pct, cal_a, cal_b)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,

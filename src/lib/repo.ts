@@ -100,6 +100,8 @@ export function updatePoint(db: Db, id: string, patch: { name?: string; limit?: 
 /* ---------- leituras ---------- */
 
 interface ReadingRow {
+  device_ts: number | null;
+  timing: Reading["timing"] | null;
   id: number;
   point_id: string;
   device_id: string;
@@ -117,6 +119,8 @@ function toReading(r: ReadingRow): Reading {
     pointId: r.point_id,
     deviceId: r.device_id,
     ts: Number(r.ts),
+    deviceTs: r.device_ts,
+    timing: r.timing ?? "legacy",
     receivedAt: Number(r.received_at),
     raw: Number(r.raw),
     tempC: r.temp_c === null ? null : Number(r.temp_c),
@@ -131,6 +135,8 @@ export function insertReading(
     pointId: string;
     deviceId: string;
     ts: number;
+    deviceTs?: number;
+    timing?: Reading["timing"];
     receivedAt: number;
     raw: number;
     tempC: number | null;
@@ -140,14 +146,16 @@ export function insertReading(
 ): number {
   const res = db
     .prepare(
-      `INSERT INTO readings (point_id, device_id, ts, received_at, raw, temp_c, moisture, simulated)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO readings (point_id, device_id, ts, received_at, raw, temp_c, moisture, simulated, device_ts, timing)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(r.pointId, r.deviceId, r.ts, r.receivedAt, r.raw, r.tempC, r.moisture, r.simulated ? 1 : 0);
+    .run(r.pointId, r.deviceId, r.ts, r.receivedAt, r.raw, r.tempC, r.moisture, r.simulated ? 1 : 0,
+      r.deviceTs ?? null, r.timing ?? null);
   return Number(res.lastInsertRowid);
 }
 
 export interface ReadingsQuery {
+  liveOnly?: boolean;
   simulated?: boolean;
   before?: { ts: number; id: number };
   maxId?: number;
@@ -162,6 +170,7 @@ export interface ReadingsQuery {
 export function queryReadings(db: Db, q: ReadingsQuery): Reading[] {
   const where: string[] = [];
   const params: unknown[] = [];
+  if (q.liveOnly) where.push("timing = 'live'");
   if (q.pointId) {
     where.push("point_id = ?");
     params.push(q.pointId);
@@ -198,8 +207,18 @@ export function lastReadings(db: Db, pointId: string, n: number, simulated?: boo
   return queryReadings(db, { pointId, simulated, limit: n, order: "desc" });
 }
 
+export function liveReadings(db: Db, pointId: string, limit: number, simulated?: boolean) {
+  return queryReadings(db, { pointId, simulated, limit, liveOnly: true, order: "desc" });
+}
+
+export function recentTimingFault(db: Db, pointId: string, simulated: boolean): Reading | null {
+  const row = db.prepare("SELECT * FROM readings WHERE point_id=? AND simulated=? AND timing <> 'live' ORDER BY id DESC LIMIT 1")
+    .get(pointId, Number(simulated)) as ReadingRow | undefined;
+  return row ? toReading(row) : null;
+}
+
 export function latestReading(db: Db, pointId: string): Reading | null {
-  return lastReadings(db, pointId, 1)[0] ?? null;
+  return liveReadings(db, pointId, 1)[0] ?? null;
 }
 
 /* ---------- alertas ---------- */

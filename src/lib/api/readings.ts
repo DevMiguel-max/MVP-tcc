@@ -1,8 +1,9 @@
+import { LIVE_WINDOW_MS } from "../defaults";
 import { credential } from "../security";
 import { exportCsv } from "../csv";
 import { evaluateAlert } from "../alert-engine";
 import { fail, guard, issuesOf, json, parseInstant, readJson } from "../http";
-import { getPoint, insertReading, queryReadings, withTransaction } from "../repo";
+import { getPoint, insertReading, liveReadings, queryReadings, withTransaction } from "../repo";
 import type { Db } from "../types";
 import { readingPayloadSchema } from "../validation";
 
@@ -46,7 +47,13 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
           .get(p.deviceId, p.sampleId) as { reading_id: number } | undefined;
         if (previous) return json({ ok: true, id: previous.reading_id, duplicate: true });
       }
+      const last = liveReadings(db, point.id, 1, p.simulated)[0];
+      const timing = source === "servidor" || p.ts > now + LIVE_WINDOW_MS ? "clock"
+        : p.ts < now - LIVE_WINDOW_MS ? "backlog"
+        : last && p.ts <= last.ts ? "out_of_order" : "live";
       const id = insertReading(db, {
+        deviceTs: p.ts,
+        timing,
         pointId: point.id,
         deviceId: p.deviceId,
         ts,
@@ -58,7 +65,8 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
       });
       if (p.sampleId && !p.simulated)
         db.prepare("INSERT INTO receipts VALUES (?, ?, ?)").run(p.deviceId, p.sampleId, id);
-      return json({ ok: true, id, ts, tsSource: source, alert: evaluateAlert(db, point, p.simulated) }, 201);
+      return json({ ok: true, id, ts, tsSource: source, timing,
+        alert: timing === "live" ? evaluateAlert(db, point, p.simulated) : null }, 201);
     });
   });
 }
