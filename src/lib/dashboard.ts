@@ -2,7 +2,7 @@ import { risk, verifiedFor } from "./integrity";
 import { computeStatus } from "./alert-engine";
 import { CONSECUTIVE_READINGS, LIVE_WINDOW_MS } from "./defaults";
 import { getOpenAlert, lastReadings, listAlerts, listPoints, liveReadings, recentTimingFault, queryReadings } from "./repo";
-import type { Alert, Db, Point, Reading } from "./types";
+import type { Alert, Db, Point, PointStatus, Reading } from "./types";
 
 export type Source = "hardware" | "simulated" | "demo";
 type Station = Pick<Point, "name" | "id" | "kind" | "limit" | "calibratedAt" | "r2" | "a" | "b">;
@@ -29,14 +29,20 @@ function series(samples: Sample[]) {
 function station(p: Station, latest: Sample | null, samples: Sample[], open: boolean, now: number, fault: Reading | null = null, alertKind: Alert["kind"] | null = null) {
   const stale = !!latest && now - Math.min(latest.receivedAt, latest.ts) > LIVE_WINDOW_MS;
   const provisional = !!latest && !verifiedFor(latest, p);
-  const status = computeStatus({ limit: p.limit, moisture: latest ? risk(latest) : null, alertOpen: open });
+  const timingIssue = fault && (!latest || fault.receivedAt >= latest.receivedAt || now - fault.receivedAt <= 60000)
+    ? fault.timing : null;
+  const current = !!latest && !stale && !provisional && !timingIssue;
+  const moisture = latest ? risk(latest) : null;
+  const level = computeStatus({ limit: p.limit, moisture, alertOpen: open });
+  const status: PointStatus = level === "ok" && !current ? "atencao" : level;
+  // Preserve o excesso observado, mas não ofereça folga em recuperação ou incerteza.
+  const margin = moisture !== null && (moisture > p.limit || (current && !open)) ? p.limit - moisture : null;
   return {
     id: p.id, name: p.name, kind: p.kind, limit: p.limit, latest, stale, open,
-    timingIssue: fault && (!latest || fault.receivedAt >= latest.receivedAt || now - fault.receivedAt <= 60000)
-      ? fault.timing : null,
+    timingIssue, margin, trusted: current && !latest.simulated,
     clockSkew: fault?.timing === "clock" && now - fault.receivedAt <= 60000,
     provisional, alertKind,
-    recovering: !!latest && open && !provisional && risk(latest) <= p.limit,
+    recovering: current && open && moisture !== null && moisture <= p.limit,
     status, series: series(samples),
   };
 }
@@ -76,21 +82,31 @@ function demonstration(stations: Station[], now: number, from: number) {
   return { points, alerts: alerts.sort((a, b) => b.createdAt - a.createdAt).slice(0, 12) };
 }
 
-export function dashboard(db: Db, requested: Source | "auto", minutes: number, now = Date.now()) {
-  const from = now - minutes * 60000;
+// O alerta pertence ao ponto e à origem, mesmo sem leitura apta após uma migração.
+export function liveStation(db: Db, p: Point, simulated: boolean, now: number, rows: Reading[] = []) {
+  const latest = rows.at(-1) ?? liveReadings(db, p.id, 1, simulated)[0] ?? null;
+  const open = getOpenAlert(db, p.id, simulated);
+  return station(p, latest, rows, !!open, now, recentTimingFault(db, p.id, simulated), open?.kind);
+}
+
+export function selectSource(db: Db, stations: Point[], requested: Source | "auto") {
   const hardwareAlerts = listAlerts(db, { activeOnly: true, simulated: false, limit: 1000 }).length;
-  const stations = listPoints(db).sort((a, b) => b.kind.localeCompare(a.kind) || a.id.localeCompare(b.id));
   const hasData = (sim: boolean) => stations.some(p => lastReadings(db, p.id, 1, sim).length > 0);
   const source: Source = requested !== "auto" ? requested
     : !hardwareAlerts && !hasData(false) && hasData(true) ? "simulated" : "hardware";
+  return { source, hardwareAlerts };
+}
+
+export function dashboard(db: Db, requested: Source | "auto", minutes: number, now = Date.now()) {
+  const from = now - minutes * 60000;
+  const stations = listPoints(db).sort((a, b) => b.kind.localeCompare(a.kind) || a.id.localeCompare(b.id));
+  const { source, hardwareAlerts } = selectSource(db, stations, requested);
   const base = { source, now, from, hardwareAlerts };
   if (source === "demo") return { ...base, ...demonstration(stations, now, from) };
   const simulated = source === "simulated";
   const points = stations.map(p => {
     const rows = queryReadings(db, { pointId: p.id, from, simulated, liveOnly: true, limit: 10000, order: "asc" });
-    const latest = rows.at(-1) ?? liveReadings(db, p.id, 1, simulated)[0] ?? null;
-    const open = getOpenAlert(db, p.id, simulated);
-    return station(p, latest, rows, !!open, now, recentTimingFault(db, p.id, simulated), open?.kind);
+    return liveStation(db, p, simulated, now, rows);
   });
   return { ...base, points, alerts: listAlerts(db, { simulated, limit: 12 }) };
 }

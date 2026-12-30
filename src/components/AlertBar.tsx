@@ -16,14 +16,14 @@ export function AlertBar({ data, offline }: { data: Dashboard; offline: boolean 
         {!active.length && !resolved.length &&
           <div className="blank"><CircleCheck/>Nenhum alerta registrado</div>}
         {active.map(p => {
-          const stale = p.stale || offline;
+          const stale = !p.latest || p.stale || offline;
           const Icon = stale ? WifiOff : p.recovering ? Activity : TriangleAlert;
           return <div key={p.id} className="event">
             <span className={stale || p.recovering ? "warn" : "danger"}><Icon size={17}/></span>
             <div>
               <b>{p.name} · {p.id}</b>
               <p>{p.alertKind === "preventive" ? "Preventivo · " : p.alertKind === "validated" ? "Validado pelo cálculo · " : ""}
-                {stale ? "Alerta aberto, sem atualização" : p.provisional ? "Exige inspeção" : p.recovering ? "Em recuperação" : "Acima do limite"}
+                {stale ? "Alerta aberto, sem atualização" : p.provisional || p.timingIssue ? "Exige inspeção" : p.recovering ? "Em recuperação" : "Acima do limite"}
                 {p.latest && " · " + fmt(p.latest.moisture) + "%"}</p>
               {data.source !== "hardware" && <SimulatedBadge/>}
             </div>

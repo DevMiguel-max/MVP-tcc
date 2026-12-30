@@ -64,7 +64,7 @@ test("dado simulado só é marcado quando o payload diz simulated: true", async 
   await send(db, keyOf(db, "sim"), { ts: NOW + 1000, simulated: true });
   const { readings } = await body(await getReadings(req("GET", "/api/readings?pointId=P-03"), db));
   assert.deepEqual(readings.map((r: { simulated: boolean }) => r.simulated), [false, true]);
-  const { points } = await body(await listPointsHandler(db));
+  const { points } = await body(await listPointsHandler(db, "simulated", NOW + 1000));
   assert.equal(points.find((p: { id: string }) => p.id === "P-03").latest.simulated, true);
 });
 
@@ -189,19 +189,20 @@ test("alerta herda a etiqueta SIMULADO da leitura que o disparou", async () => {
 
 test("status do ponto: ok → atenção → alerta", async () => {
   const { db, key } = setup();
+  db.prepare("UPDATE points SET cal_updated_at=?, cal_r2=1 WHERE id='P-03'").run(NOW);
   const status = async () => {
-    const { points } = await body(await listPointsHandler(db));
+    const { points } = await body(await listPointsHandler(db, "auto", NOW + 4000));
     return points.find((p: { id: string }) => p.id === "P-03");
   };
-  await send(db, key, { ts: NOW, moisture: 6 });
+  await send(db, key, { ts: NOW, moisture: 6, raw: 2800, calibrationVersion: NOW });
   assert.equal((await status()).status, "ok");
   assert.ok(Math.abs((await status()).margin - 3) < 1e-9);
-  await send(db, key, { ts: NOW + 1000, moisture: 8.5 }); // > 90% de 9 = 8,1
+  await send(db, key, { ts: NOW + 1000, moisture: 8.5, raw: 2300, calibrationVersion: NOW }); // > 90% de 9 = 8,1
   assert.equal((await status()).status, "atencao");
-  await send(db, key, { ts: NOW + 2000, moisture: 9.3 });
-  await send(db, key, { ts: NOW + 3000, moisture: 9.4 });
+  await send(db, key, { ts: NOW + 2000, moisture: 9.3, raw: 2140, calibrationVersion: NOW });
+  await send(db, key, { ts: NOW + 3000, moisture: 9.4, raw: 2120, calibrationVersion: NOW });
   assert.equal((await status()).status, "atencao"); // acima do limite, mas ainda só 2 seguidas: sem alerta
-  await send(db, key, { ts: NOW + 4000, moisture: 9.5 });
+  await send(db, key, { ts: NOW + 4000, moisture: 9.5, raw: 2100, calibrationVersion: NOW });
   const s = await status();
   assert.equal(s.status, "alerta");
   assert.equal(s.alertOpen, true);

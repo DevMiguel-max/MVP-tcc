@@ -227,7 +227,7 @@ export function lastReadings(db: Db, pointId: string, n: number, simulated?: boo
   return queryReadings(db, { pointId, simulated, limit: n, order: "desc" });
 }
 
-export function liveReadings(db: Db, pointId: string, limit: number, simulated?: boolean) {
+export function liveReadings(db: Db, pointId: string, limit: number, simulated: boolean) {
   return queryReadings(db, { pointId, simulated, limit, liveOnly: true, order: "desc" });
 }
 
@@ -235,10 +235,6 @@ export function recentTimingFault(db: Db, pointId: string, simulated: boolean): 
   const row = db.prepare("SELECT * FROM readings WHERE point_id=? AND simulated=? AND timing <> 'live' ORDER BY id DESC LIMIT 1")
     .get(pointId, Number(simulated)) as ReadingRow | undefined;
   return row ? toReading(row) : null;
-}
-
-export function latestReading(db: Db, pointId: string): Reading | null {
-  return liveReadings(db, pointId, 1)[0] ?? null;
 }
 
 /* ---------- alertas ---------- */

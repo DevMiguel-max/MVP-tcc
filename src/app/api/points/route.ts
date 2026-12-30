@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  return withUser(req, "visualizador", db => listPointsHandler(db));
+  return withUser(req, "visualizador", db => listPointsHandler(db, new URL(req.url).searchParams.get("source") ?? "auto"));
 }
 
 export async function POST(req: Request) {

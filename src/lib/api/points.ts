@@ -1,7 +1,6 @@
-import { risk, verifiedFor } from "../integrity";
-import { computeStatus } from "../alert-engine";
+import { liveStation, selectSource } from "../dashboard";
 import { fail, guard, issuesOf, json, readJson } from "../http";
-import { audit, withTransaction, createPoint, getOpenAlert, getPoint, latestReading, listPoints, updatePoint } from "../repo";
+import { audit, withTransaction, createPoint, getPoint, listPoints, updatePoint } from "../repo";
 import type { Db, Point } from "../types";
 import { pointCreateSchema, pointUpdateSchema } from "../validation";
 
@@ -17,24 +16,25 @@ export function pointDto(p: Point) {
 }
 
 /** GET /api/points — um item por ponto, já com a última leitura, a margem e o status. */
-export function listPointsHandler(db: Db): Promise<Response> {
+export function listPointsHandler(db: Db, requested = "auto", now = Date.now()): Promise<Response> {
   return guard(() => {
-    const points = listPoints(db).map((p) => {
-      const latest = latestReading(db, p.id);
-      const alertOpen = latest !== null && getOpenAlert(db, p.id, latest.simulated) !== null;
+    if (requested !== "auto" && requested !== "hardware" && requested !== "simulated")
+      return fail(422, "parametro_invalido", "Origem desconhecida.");
+    const stations = listPoints(db);
+    const { source, hardwareAlerts } = selectSource(db, stations, requested);
+    const points = stations.map((p) => {
+      const state = liveStation(db, p, source === "simulated", now);
+      const { latest, margin, provisional, stale, timingIssue, trusted, alertKind, status } = state;
       return {
         ...pointDto(p),
         latest: latest
           ? { ts: latest.ts, moisture: latest.moisture, tempC: latest.tempC, raw: latest.raw, simulated: latest.simulated }
           : null,
-        /** limite − umidade atual (positivo = folga) */
-        margin: latest ? p.limit - risk(latest) : null,
-        provisional: !!latest && !verifiedFor(latest, p),
-        alertOpen,
-        status: computeStatus({ limit: p.limit, moisture: latest ? risk(latest) : null, alertOpen }),
+        margin, provisional, stale, timingIssue, trusted, alertKind, status,
+        alertOpen: state.open,
       };
     });
-    return json({ points });
+    return json({ points, source, hardwareAlerts });
   });
 }
 

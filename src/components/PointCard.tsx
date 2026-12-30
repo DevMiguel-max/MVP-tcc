@@ -16,7 +16,7 @@ export function PointCard({ point: p, index, offline, selected, select }: {
   point: StationData; index: number; offline: boolean; selected: boolean; select: () => void;
 }) {
   const r = p.latest;
-  const margin = r ? p.limit - risk(r) : null;
+  const margin = offline ? null : p.margin;
   const old = offline || p.stale;
   return (
     <button className="card station" aria-pressed={selected} onClick={select}
