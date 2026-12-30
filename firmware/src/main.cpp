@@ -20,6 +20,7 @@
 #include <ArduinoJson.h>
 
 #include "config.h"
+#include "delivery.h"
 
 // Se o secrets.h não existir, o build falha com uma mensagem clara.
 #if __has_include("../include/secrets.h")
@@ -52,6 +53,9 @@ struct QueuedReading {
 QueuedReading offlineQueue[QUEUE_MAX_SIZE];
 int queueHead = 0;
 int queueCount = 0;
+RetryWindow retry;
+bool resync = false;
+unsigned long invalidSamples = 0, overflowLosses = 0;
 
 unsigned long lastSendMs = 0;
 unsigned long lastWifiAttemptMs = 0;
@@ -137,6 +141,7 @@ bool beginSecure(HTTPClient &http, NetworkClientSecure &client, const String &ur
 
 void enqueue(float raw, float tempC, float moisture, uint64_t ts) {
   if (queueCount >= QUEUE_MAX_SIZE) {
+    ++overflowLosses;
     Serial.println("[fila] Cheia — descartando a mais antiga.");
     queueHead = (queueHead + 1) % QUEUE_MAX_SIZE;
     queueCount--;
@@ -157,17 +162,15 @@ void dequeue() {
 
 // ── HTTP ─────────────────────────────────────────────────────
 
-/**
- * Envia uma leitura ao backend. Retorna true se HTTP 2xx.
- */
-bool sendReading(const QueuedReading &q) {
+// Transportes sem resposta usam código não positivo.
+int sendReading(const QueuedReading &q) {
   const float raw = q.raw, tempC = q.tempC, moisture = q.moisture;
-  if (WiFi.status() != WL_CONNECTED) return false;
+  if (WiFi.status() != WL_CONNECTED) return 0;
 
   NetworkClientSecure client;
   HTTPClient http;
   String url = String(SERVER_URL) + "/api/readings";
-  if (!beginSecure(http, client, url)) return false;
+  if (!beginSecure(http, client, url)) return 0;
   http.addHeader("Content-Type", "application/json");
 
   JsonDocument doc;
@@ -193,21 +196,42 @@ bool sendReading(const QueuedReading &q) {
   }
 
   http.end();
-  return ok;
+  return code;
+}
+
+void drainQueue() {
+  if (WiFi.status() != WL_CONNECTED || resync || !retry.ready(millis())) return;
+  for (int i = 0; i < 5 && queueCount > 0; ++i) {
+    const int code = sendReading(offlineQueue[queueHead]);
+    const Delivery result = classifyDelivery(code);
+    if (result == Delivery::Retry || result == Delivery::Reconfigure) {
+      resync = result == Delivery::Reconfigure;
+      retry.defer(millis(), resync);
+      if (resync) Serial.println("[cfg] Verifique chave, ponto e dispositivo. Fila preservada.");
+      return;
+    }
+    if (result == Delivery::InvalidSample) {
+      ++invalidSamples;
+      Serial.println("[fila] Descarte HTTP 422. Amostra inválida.");
+    }
+    dequeue();
+    retry.reset();
+  }
 }
 
 /**
  * Busca a calibração e o limite atuais do servidor.
  */
-void fetchConfig() {
-  if (WiFi.status() != WL_CONNECTED) return;
+bool fetchConfig() {
+  bool valid = false;
+  if (WiFi.status() != WL_CONNECTED) return false;
 
   NetworkClientSecure client;
   HTTPClient http;
   String url = String(SERVER_URL) + "/api/config/" + DEVICE_ID;
   if (!beginSecure(http, client, url)) {
     Serial.println("[cfg] Confira a URL HTTPS, a chave, o certificado e o relógio.");
-    return;
+    return false;
   }
 
   int code = http.GET();
@@ -216,6 +240,7 @@ void fetchConfig() {
     DeserializationError err = deserializeJson(doc, http.getString());
     if (!err && doc["a"].is<float>() && doc["b"].is<float>() &&
         isfinite(doc["a"].as<float>()) && isfinite(doc["b"].as<float>())) {
+      valid = true;
       configReady = true;
       float newA = doc["a"].as<float>();
       float newB = doc["b"].as<float>();
@@ -234,6 +259,7 @@ void fetchConfig() {
     Serial.printf("[cfg] Erro %d ao buscar config.\n", code);
   }
   http.end();
+  return valid;
 }
 
 // ── Setup ────────────────────────────────────────────────────
@@ -281,10 +307,19 @@ void loop() {
 
   // Busca config periodicamente
   const bool clockReady = time(nullptr) > 1700000000L;
+  const bool configDue = lastConfigFetchMs == 0 ||
+      now - lastConfigFetchMs >= CONFIG_FETCH_INTERVAL;
   if (clockReady && WiFi.status() == WL_CONNECTED &&
-      (lastConfigFetchMs == 0 || now - lastConfigFetchMs >= (configReady ? CONFIG_FETCH_INTERVAL : 10000))) {
-    fetchConfig();
-    lastConfigFetchMs = now;
+      (resync ? retry.ready(now) : configDue)) {
+    const bool valid = fetchConfig();
+    lastConfigFetchMs = millis();
+    if (!valid) {
+      resync = true;
+      retry.defer(lastConfigFetchMs, true);
+    } else {
+      // Um GET válido não confirma que o POST já funciona.
+      resync = false;
+    }
   }
 
   // Leitura + envio no intervalo configurado
@@ -320,10 +355,7 @@ void loop() {
 
     // O identificador permanece o mesmo se o servidor gravar e a resposta se perder.
     enqueue(rawFiltered, tempC, moisture, tsMs);
-    for (int i = 0; i < 5 && queueCount > 0; i++) {
-      if (!sendReading(offlineQueue[queueHead])) break;
-      dequeue();
-    }
+    drainQueue();
   }
   delay(100);
 }
