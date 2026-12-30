@@ -100,6 +100,12 @@ export function updatePoint(db: Db, id: string, patch: { name?: string; limit?: 
 /* ---------- leituras ---------- */
 
 interface ReadingRow {
+  declared: number | null;
+  calculated: number | null;
+  firmware_version: number | null;
+  server_version: number | null;
+  integrity: Reading["integrity"] | null;
+  divergent: number | null;
   device_ts: number | null;
   timing: Reading["timing"] | null;
   id: number;
@@ -120,6 +126,12 @@ function toReading(r: ReadingRow): Reading {
     deviceId: r.device_id,
     ts: Number(r.ts),
     deviceTs: r.device_ts,
+    declared: r.declared ?? r.moisture,
+    calculated: r.calculated,
+    firmwareVersion: r.firmware_version,
+    serverVersion: r.server_version,
+    integrity: r.integrity ?? "legacy",
+    divergent: r.divergent === 1,
     timing: r.timing ?? "legacy",
     receivedAt: Number(r.received_at),
     raw: Number(r.raw),
@@ -135,6 +147,12 @@ export function insertReading(
     pointId: string;
     deviceId: string;
     ts: number;
+    declared?: number;
+    calculated?: number | null;
+    firmwareVersion?: number | null;
+    serverVersion?: number | null;
+    integrity?: Reading["integrity"];
+    divergent?: boolean;
     deviceTs?: number;
     timing?: Reading["timing"];
     receivedAt: number;
@@ -146,11 +164,13 @@ export function insertReading(
 ): number {
   const res = db
     .prepare(
-      `INSERT INTO readings (point_id, device_id, ts, received_at, raw, temp_c, moisture, simulated, device_ts, timing)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO readings (point_id, device_id, ts, received_at, raw, temp_c, moisture, simulated,
+        device_ts, timing, declared, calculated, firmware_version, server_version, integrity, divergent)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(r.pointId, r.deviceId, r.ts, r.receivedAt, r.raw, r.tempC, r.moisture, r.simulated ? 1 : 0,
-      r.deviceTs ?? null, r.timing ?? null);
+      r.deviceTs ?? null, r.timing ?? null, r.declared ?? r.moisture, r.calculated ?? null,
+      r.firmwareVersion ?? null, r.serverVersion ?? null, r.integrity ?? null, Number(!!r.divergent));
   return Number(res.lastInsertRowid);
 }
 
@@ -224,6 +244,8 @@ export function latestReading(db: Db, pointId: string): Reading | null {
 /* ---------- alertas ---------- */
 
 interface AlertRow {
+  kind: Alert["kind"] | null;
+  confirmed_at: number | null;
   id: number;
   point_id: string;
   created_at: number;
@@ -237,6 +259,8 @@ function toAlert(r: AlertRow): Alert {
   return {
     id: Number(r.id),
     pointId: r.point_id,
+    kind: r.kind ?? (r.simulated ? "simulated" : "preventive"),
+    confirmedAt: r.confirmed_at,
     createdAt: Number(r.created_at),
     resolvedAt: r.resolved_at === null ? null : Number(r.resolved_at),
     moisture: Number(r.moisture),
@@ -254,11 +278,11 @@ export function getOpenAlert(db: Db, pointId: string, simulated: boolean): Alert
 
 export function insertAlert(
   db: Db,
-  a: { pointId: string; createdAt: number; moisture: number; limit: number; simulated: boolean },
+  a: Omit<Alert, "id" | "resolvedAt">,
 ): number {
   const res = db
-    .prepare("INSERT INTO alerts (point_id, created_at, moisture, limit_pct, simulated) VALUES (?, ?, ?, ?, ?)")
-    .run(a.pointId, a.createdAt, a.moisture, a.limit, a.simulated ? 1 : 0);
+    .prepare("INSERT INTO alerts (point_id, created_at, moisture, limit_pct, simulated, kind, confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(a.pointId, a.createdAt, a.moisture, a.limit, a.simulated ? 1 : 0, a.kind, a.confirmedAt);
   return Number(res.lastInsertRowid);
 }
 
@@ -342,8 +366,11 @@ export function listCalibrations(db: Db, q: { pointId?: string; limit: number })
 }
 
 /** Grava a calibração no ponto (a, b, R²) e marca o registro como aplicado. */
-export function applyCalibrationToPoint(db: Db, cal: CalibrationRecord, now: number, actor = "sistema", force = false): void {
-  withTransaction(db, () => {
+export function applyCalibrationToPoint(db: Db, cal: CalibrationRecord, now: number, actor = "sistema", force = false): number {
+  return withTransaction(db, () => {
+    // A hora de aplicação é também a revisão distribuída à placa.
+    const previous = getPoint(db, cal.pointId)?.calibratedAt ?? 0;
+    now = Math.max(now, previous + 1);
     db.prepare("UPDATE points SET cal_a = ?, cal_b = ?, cal_r2 = ?, cal_updated_at = ? WHERE id = ?").run(
       cal.a,
       cal.b,
@@ -353,5 +380,6 @@ export function applyCalibrationToPoint(db: Db, cal: CalibrationRecord, now: num
     );
     db.prepare("UPDATE calibrations SET applied_at = ? WHERE id = ?").run(now, cal.id);
     audit(db, actor, force ? "Calibração forçada" : "Calibração aplicada", cal.pointId + " #" + cal.id);
+    return now;
   });
 }

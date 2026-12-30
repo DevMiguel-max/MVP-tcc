@@ -1,3 +1,4 @@
+import { risk, verifiedFor } from "../integrity";
 import { computeStatus } from "../alert-engine";
 import { fail, guard, issuesOf, json, readJson } from "../http";
 import { audit, withTransaction, createPoint, getOpenAlert, getPoint, latestReading, listPoints, updatePoint } from "../repo";
@@ -27,9 +28,10 @@ export function listPointsHandler(db: Db): Promise<Response> {
           ? { ts: latest.ts, moisture: latest.moisture, tempC: latest.tempC, raw: latest.raw, simulated: latest.simulated }
           : null,
         /** limite − umidade atual (positivo = folga) */
-        margin: latest ? p.limit - latest.moisture : null,
+        margin: latest ? p.limit - risk(latest) : null,
+        provisional: !!latest && !verifiedFor(latest, p),
         alertOpen,
-        status: computeStatus({ limit: p.limit, moisture: latest ? latest.moisture : null, alertOpen }),
+        status: computeStatus({ limit: p.limit, moisture: latest ? risk(latest) : null, alertOpen }),
       };
     });
     return json({ points });

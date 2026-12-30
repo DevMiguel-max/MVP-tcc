@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRole } from "@/components/AccessGate";
 import { SimulatedBadge } from "@/components/SimulatedBadge";
+import { integrityLabel } from "@/lib/integrity";
 import type { Reading } from "@/lib/types";
 
 interface PointOption {
@@ -128,7 +129,7 @@ export default function HistoricoPage() {
             {loading ? "Buscando…" : "Buscar"}
           </button>
           {canExport && <button
-            onClick={() => { window.location.href = `/api/readings?format=csv&${query}`; }}
+            onClick={() => { window.location.href = `/api/readings?format=csv&details=1&${query}`; }}
             disabled={loading || readings.length === 0}
             className="border border-accent/50 text-accent hover:bg-accent/10 font-semibold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-30"
           >
@@ -151,6 +152,8 @@ export default function HistoricoPage() {
                   <th>Ponto</th>
                   <th>Data/Hora</th><th>Recebimento e tempo</th>
                   <th>Umidade (%)</th>
+                  <th>Placa / cálculo (%)</th>
+                  <th>Ajuste placa / servidor (ms)</th>
                   <th>Raw</th>
                   <th>Temp (°C)</th>
                   <th>Origem</th>
@@ -167,6 +170,10 @@ export default function HistoricoPage() {
                       live: "Em tempo", clock: "Relógio", backlog: "Atrasada", out_of_order: "Fora de ordem", legacy: "Legado",
                     }[r.timing]}</td>
                     <td className="font-mono">{r.moisture.toFixed(2)}</td>
+                    <td>{r.declared.toFixed(2)} / {r.calculated?.toFixed(2) ?? "—"}
+                      <div>{integrityLabel[r.integrity]}{r.divergent && r.integrity !== "divergent" && " · divergente"}</div>
+                    </td>
+                    <td>{r.firmwareVersion ?? "—"} / {r.serverVersion ?? "—"}</td>
                     <td className="font-mono text-slate-400">{r.raw.toFixed(1)}</td>
                     <td>{r.tempC !== null ? r.tempC.toFixed(1) : "—"}</td>
                     <td>{r.simulated ? <SimulatedBadge /> : <span className="text-xs text-slate-400">Hardware</span>}</td>

@@ -36,7 +36,15 @@ export interface Point {
 
 export type Timing = "live" | "clock" | "backlog" | "out_of_order" | "legacy";
 
+export type Integrity = "verified" | "simulated" | "uncalibrated" | "divergent" | "version" | "extreme" | "legacy";
+
 export interface Reading {
+  declared: number;
+  calculated: number | null;
+  firmwareVersion: number | null;
+  serverVersion: number | null;
+  integrity: Integrity;
+  divergent: boolean;
   deviceTs: number | null;
   timing: Timing;
   id: number;
@@ -52,6 +60,8 @@ export interface Reading {
 }
 
 export interface Alert {
+  kind: "preventive" | "validated" | "simulated";
+  confirmedAt: number | null;
   id: number;
   pointId: string;
   createdAt: number;

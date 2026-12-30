@@ -1,3 +1,4 @@
+import { integrityLabel, risk } from "@/lib/integrity";
 import type { CSSProperties } from "react";
 import { Thermometer, Clock3 } from "lucide-react";
 import type { StationData } from "@/lib/dashboard";
@@ -15,7 +16,7 @@ export function PointCard({ point: p, index, offline, selected, select }: {
   point: StationData; index: number; offline: boolean; selected: boolean; select: () => void;
 }) {
   const r = p.latest;
-  const margin = r ? p.limit - r.moisture : null;
+  const margin = r ? p.limit - risk(r) : null;
   const old = offline || p.stale;
   return (
     <button className="card station" aria-pressed={selected} onClick={select}
@@ -34,11 +35,13 @@ export function PointCard({ point: p, index, offline, selected, select }: {
       </span>
       <span className="figures">
         <span>Limite <b>{fmt(p.limit,1)}%</b></span>
-        <span>Margem <b className={margin !== null && margin < 0 ? "danger" : ""}>
+        <span>{r?.divergent ? "Margem de risco" : "Margem"} <b className={margin !== null && margin < 0 ? "danger" : ""}>
           {margin === null ? "—" : (margin > 0 ? "+" : "") + fmt(margin) + " pp"}
         </b></span>
       </span>
-      {r && !r.simulated && p.provisional && <span className="block text-amber-300 text-xs mt-2">Estimativa · confira a calibração</span>}
+      {r && !r.simulated && p.provisional && <span className="block text-amber-300 text-xs mt-2">Estimativa · {r.integrity && r.integrity !== "verified" ? integrityLabel[r.integrity] : "Ajuste alterado"}
+        {r.divergent && r.declared !== undefined && " · placa " + fmt(r.declared) + "% · confira a divergência"}
+        {risk(r) > p.limit && " · risco acima do limite"}</span>}
       {p.timingIssue && <span className="block text-amber-300 text-xs mt-2">
         {p.timingIssue === "clock" ? "Confira o relógio" : p.timingIssue === "backlog" ? "Amostra atrasada" : "Hora repetida ou fora de ordem"}
         {" · somente no histórico"}

@@ -13,6 +13,7 @@ export function getDeviceConfig(req: Request, db: Db, deviceId: string): Promise
       return fail(403, "sem_permissao", "Dispositivo não autorizado.");
     const point = getPointByDevice(db, deviceId);
     if (!point) return fail(404, "dispositivo_desconhecido", `Nenhum ponto está associado ao dispositivo ${deviceId}.`);
-    return json({ a: point.a, b: point.b, limit: point.limit });
+    return json({ a: point.a, b: point.b, limit: point.limit,
+      ...(point.calibratedAt === null ? {} : { calibrationVersion: point.calibratedAt }) });
   });
 }

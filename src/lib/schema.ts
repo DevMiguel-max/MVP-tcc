@@ -120,7 +120,11 @@ function addColumns(db: Db, table: string, definitions: string[]) {
 export function initDatabase(db: Db): void {
   withTransaction(db, () => {
     db.exec(SCHEMA_SQL);
-    addColumns(db, "readings", ["device_ts INTEGER", "timing TEXT"]);
+    addColumns(db, "readings", [
+      "device_ts INTEGER", "timing TEXT", "declared REAL", "calculated REAL",
+      "firmware_version INTEGER", "server_version INTEGER", "integrity TEXT", "divergent INTEGER",
+    ]);
+    addColumns(db, "alerts", ["kind TEXT", "confirmed_at INTEGER"]);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_live_readings ON readings(point_id, simulated, ts, id) WHERE timing='live';
       CREATE INDEX IF NOT EXISTS idx_recent_fault ON readings(point_id, simulated, id) WHERE timing <> 'live';`);
     const insert = db.prepare(

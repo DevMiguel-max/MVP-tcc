@@ -3,6 +3,7 @@ import { ADC_MAX, DEFAULT_LIMIT } from "./defaults";
 
 /** Payload enviado pelo firmware (ou simulador) em POST /api/readings. */
 export const readingPayloadSchema = z.object({
+  calibrationVersion: z.number().int().nonnegative().optional(),
   sampleId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   deviceId: z.string().trim().min(1).max(64),
   pointId: z.string().trim().min(1).max(32),

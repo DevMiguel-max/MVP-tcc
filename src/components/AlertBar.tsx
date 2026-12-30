@@ -22,7 +22,8 @@ export function AlertBar({ data, offline }: { data: Dashboard; offline: boolean 
             <span className={stale || p.recovering ? "warn" : "danger"}><Icon size={17}/></span>
             <div>
               <b>{p.name} · {p.id}</b>
-              <p>{stale ? "Alerta aberto, sem atualização" : p.recovering ? "Em recuperação" : "Acima do limite"}
+              <p>{p.alertKind === "preventive" ? "Preventivo · " : p.alertKind === "validated" ? "Validado pelo cálculo · " : ""}
+                {stale ? "Alerta aberto, sem atualização" : p.provisional ? "Exige inspeção" : p.recovering ? "Em recuperação" : "Acima do limite"}
                 {p.latest && " · " + fmt(p.latest.moisture) + "%"}</p>
               {data.source !== "hardware" && <SimulatedBadge/>}
             </div>
@@ -32,7 +33,7 @@ export function AlertBar({ data, offline }: { data: Dashboard; offline: boolean 
         {resolved.map(a => <div className="event" key={a.id}>
           <span className="normal"><CircleCheck size={17}/></span>
           <div><b>{data.points.find(p => p.id === a.pointId)?.name} · {a.pointId}</b>
-            <p>Resolvido em {Math.round((a.resolvedAt! - a.createdAt) / 1000)} s</p>
+            <p>{a.kind === "preventive" ? "Preventivo · " : a.kind === "validated" ? "Validado pelo cálculo · " : ""}Resolvido em {Math.round((a.resolvedAt! - a.createdAt) / 1000)} s</p>
             {a.simulated && <SimulatedBadge/>}
           </div>
           <time title={new Date(a.resolvedAt!).toLocaleString("pt-BR")}>

@@ -13,8 +13,9 @@ function setup() {
   const db = createTestDb();
   const key = keyOf(db);
   let ts = now;
-  async function send(moisture: number, simulated = false) {
-    const body = reading({ ts: ++ts, moisture, simulated });
+  async function send(moisture: number, simulated = false, calibrationVersion?: number) {
+    const body = reading({ ts: ++ts, moisture, simulated, calibrationVersion,
+      raw: calibrationVersion ? Math.round((20 - moisture) * 200) : 2200 });
     const response = await postReading(req("POST", "/", { key: simulated ? keyOf(db, "sim") : key, body }), db, ts);
     assert.equal(response.status, 201);
     return (await response.json()).alert;
@@ -32,15 +33,16 @@ test("duas leituras simuladas e uma real não abrem um alerta misto", async () =
   await send(10);
   assert.equal(await send(10), "opened");
   assert.equal(listAlerts(db, { limit: 10, activeOnly: true }).length, 2);
-  assert.equal(await send(8.45), null);
+  db.prepare("UPDATE points SET cal_updated_at=?, cal_r2=1 WHERE id='P-03'").run(now);
+  assert.equal(await send(8.45, false, now), null);
   const snapshot = dashboard(db, "auto", 5, now + 100);
   assert.equal(snapshot.source, "hardware");
   const point = snapshot.points.find(p => p.id === "P-03")!;
   assert.equal(point.recovering, true);
   assert.equal(point.open, true);
   assert.deepEqual(point.series.map(r => r.moisture), [10,10,10,8.45]);
-  await send(9);
-  assert.equal(await send(9), "resolved");
+  await send(9, false, now);
+  assert.equal(await send(9, false, now), "resolved");
   assert.ok(getOpenAlert(db, "P-03", true));
   assert.equal(getOpenAlert(db, "P-03", false), null);
 });
@@ -106,5 +108,7 @@ test("umidade sem ajuste ou divergente da calibração aparece como estimativa",
   db.prepare("UPDATE points SET cal_updated_at=?, cal_r2=0.99, cal_a=-0.005, cal_b=20 WHERE id='P-03'").run(now);
   assert.equal(current().provisional, true);
   await send(9);
+  assert.equal(current().provisional, true);
+  await send(9, false, now);
   assert.equal(current().provisional, false);
 });

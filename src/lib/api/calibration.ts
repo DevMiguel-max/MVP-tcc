@@ -71,7 +71,7 @@ export function applyCalibration(db: Db, idRaw: string, now: number = Date.now()
       );
     }
 
-    applyCalibrationToPoint(db, cal, now, actor, force);
+    now = applyCalibrationToPoint(db, cal, now, actor, force);
     return json({ ok: true, pointId: cal.pointId, a: cal.a, b: cal.b, r2: cal.r2, appliedAt: now });
   });
 }

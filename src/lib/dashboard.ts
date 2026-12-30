@@ -1,3 +1,4 @@
+import { risk, verifiedFor } from "./integrity";
 import { computeStatus } from "./alert-engine";
 import { CONSECUTIVE_READINGS, LIVE_WINDOW_MS } from "./defaults";
 import { getOpenAlert, lastReadings, listAlerts, listPoints, liveReadings, recentTimingFault, queryReadings } from "./repo";
@@ -5,8 +6,7 @@ import type { Alert, Db, Point, Reading } from "./types";
 
 export type Source = "hardware" | "simulated" | "demo";
 type Station = Pick<Point, "name" | "id" | "kind" | "limit" | "calibratedAt" | "r2" | "a" | "b">;
-type Sample = Pick<Reading, "ts" | "receivedAt" | "moisture" | "tempC" | "simulated"> & { raw?: number };
-
+type Sample = Pick<Reading, "ts" | "receivedAt" | "moisture" | "tempC" | "simulated"> & Partial<Reading>;
 
 // Preserva os extremos ao reduzir as séries para a tela. O CSV mantém todos os pontos.
 function series(samples: Sample[]) {
@@ -26,18 +26,17 @@ function series(samples: Sample[]) {
   return result;
 }
 
-function station(p: Station, latest: Sample | null, samples: Sample[], open: boolean, now: number, fault: Reading | null = null) {
+function station(p: Station, latest: Sample | null, samples: Sample[], open: boolean, now: number, fault: Reading | null = null, alertKind: Alert["kind"] | null = null) {
   const stale = !!latest && now - Math.min(latest.receivedAt, latest.ts) > LIVE_WINDOW_MS;
-  const expected = latest?.raw === undefined ? null : Math.max(0, Math.min(100, p.a * latest.raw + p.b));
-  const status = computeStatus({ limit: p.limit, moisture: latest?.moisture ?? null, alertOpen: open });
+  const provisional = !!latest && !verifiedFor(latest, p);
+  const status = computeStatus({ limit: p.limit, moisture: latest ? risk(latest) : null, alertOpen: open });
   return {
     id: p.id, name: p.name, kind: p.kind, limit: p.limit, latest, stale, open,
     timingIssue: fault && (!latest || fault.receivedAt >= latest.receivedAt || now - fault.receivedAt <= 60000)
       ? fault.timing : null,
     clockSkew: fault?.timing === "clock" && now - fault.receivedAt <= 60000,
-    provisional: !!latest && !latest.simulated && (!p.calibratedAt || p.r2 === null || p.r2 < 0.95 ||
-      p.a >= 0 || latest.ts < p.calibratedAt || expected === null || Math.abs(expected - latest.moisture) > 0.05),
-    recovering: !!latest && open && latest.moisture <= p.limit,
+    provisional, alertKind,
+    recovering: !!latest && open && !provisional && risk(latest) <= p.limit,
     status, series: series(samples),
   };
 }
@@ -66,7 +65,7 @@ function demonstration(stations: Station[], now: number, from: number) {
           active.resolvedAt = ts;
           active = null;
         } else {
-          active = { id: alerts.length + 1, createdAt: ts, resolvedAt: null, pointId: p.id, limit, moisture, simulated: true };
+          active = { kind: "simulated", confirmedAt: null, id: alerts.length + 1, createdAt: ts, resolvedAt: null, pointId: p.id, limit, moisture, simulated: true };
           alerts.push(active);
         }
         streak = 0;
@@ -90,7 +89,8 @@ export function dashboard(db: Db, requested: Source | "auto", minutes: number, n
   const points = stations.map(p => {
     const rows = queryReadings(db, { pointId: p.id, from, simulated, liveOnly: true, limit: 10000, order: "asc" });
     const latest = rows.at(-1) ?? liveReadings(db, p.id, 1, simulated)[0] ?? null;
-    return station(p, latest, rows, !!getOpenAlert(db, p.id, simulated), now, recentTimingFault(db, p.id, simulated));
+    const open = getOpenAlert(db, p.id, simulated);
+    return station(p, latest, rows, !!open, now, recentTimingFault(db, p.id, simulated), open?.kind);
   });
   return { ...base, points, alerts: listAlerts(db, { simulated, limit: 12 }) };
 }

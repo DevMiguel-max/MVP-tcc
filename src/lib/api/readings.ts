@@ -1,3 +1,4 @@
+import { assess } from "../integrity";
 import { LIVE_WINDOW_MS } from "../defaults";
 import { credential } from "../security";
 import { exportCsv } from "../csv";
@@ -32,16 +33,16 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
     if (key.simulated !== p.simulated || (!key.simulated && key.deviceId !== p.deviceId))
       return fail(403, "sem_permissao", "Origem ou dispositivo não autorizado.");
 
-    const point = getPoint(db, p.pointId);
-    if (!point) return fail(404, "ponto_desconhecido", `O ponto ${p.pointId} não existe.`);
-    if (point.deviceId !== p.deviceId) {
-      return fail(409, "dispositivo_incompativel", `O ponto ${p.pointId} não está associado ao dispositivo ${p.deviceId}.`);
-    }
-
     const { ts, source } = normalizeTs(p.ts, now);
     return withTransaction(db, () => {
       // A chave pode ter sido revogada durante a leitura do corpo.
       if (!credential(req, db)) return fail(401, "chave_invalida", "Credencial expirada.");
+      const point = getPoint(db, p.pointId);
+      if (!point) return fail(404, "ponto_desconhecido", `O ponto ${p.pointId} não existe.`);
+      if (point.deviceId !== p.deviceId) {
+        return fail(409, "dispositivo_incompativel", `O ponto ${p.pointId} não está associado ao dispositivo ${p.deviceId}.`);
+      }
+
       if (p.sampleId && !p.simulated) {
         const previous = db.prepare("SELECT reading_id FROM receipts WHERE device_id=? AND sample_id=?")
           .get(p.deviceId, p.sampleId) as { reading_id: number } | undefined;
@@ -51,6 +52,7 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
       const timing = source === "servidor" || p.ts > now + LIVE_WINDOW_MS ? "clock"
         : p.ts < now - LIVE_WINDOW_MS ? "backlog"
         : last && p.ts <= last.ts ? "out_of_order" : "live";
+      const assessment = assess(point, p);
       const id = insertReading(db, {
         deviceTs: p.ts,
         timing,
@@ -60,12 +62,12 @@ export function postReading(req: Request, db: Db, now: number = Date.now()): Pro
         receivedAt: now,
         raw: p.raw,
         tempC: p.tempC ?? null,
-        moisture: p.moisture,
+        ...assessment,
         simulated: p.simulated,
       });
       if (p.sampleId && !p.simulated)
         db.prepare("INSERT INTO receipts VALUES (?, ?, ?)").run(p.deviceId, p.sampleId, id);
-      return json({ ok: true, id, ts, tsSource: source, timing,
+      return json({ ok: true, id, ts, tsSource: source, timing, ...assessment,
         alert: timing === "live" ? evaluateAlert(db, point, p.simulated) : null }, 201);
     });
   });
@@ -104,7 +106,7 @@ export function getReadings(req: Request, db: Db): Promise<Response> {
       return fail(422, "parametro_invalido", "Origem desconhecida.");
     }
     const filters = { pointId, from, to, simulated: source ? source === "simulated" : undefined };
-    if (sp.get("format") === "csv") return exportCsv(db, filters);
+    if (sp.get("format") === "csv") return exportCsv(db, filters, sp.get("details") === "1");
     return json({ readings: queryReadings(db, { ...filters, limit, order }) });
   });
 }

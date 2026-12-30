@@ -154,7 +154,10 @@ test("exatamente no limite não conta como acima (moisture > limit)", async () =
 test("não duplica alerta enquanto aberto e o fecha após 3 leituras dentro do limite", async () => {
   const { db, key } = setup();
   let t = NOW;
-  const push = async (m: number) => (await body(await send(db, key, { ts: (t += 1000), moisture: m }))).alert;
+  db.prepare("UPDATE points SET cal_updated_at=?, cal_r2=1 WHERE id='P-03'").run(NOW);
+  const push = async (m: number) => (await body(await send(db, key, {
+    ts: (t += 1000), raw: Math.round((20 - m) * 200), moisture: m, calibrationVersion: NOW,
+  }))).alert;
   assert.equal(await push(9.5), null);
   assert.equal(await push(9.6), null);
   assert.equal(await push(9.7), "opened");

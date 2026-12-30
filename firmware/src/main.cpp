@@ -38,6 +38,7 @@ DallasTemperature ds18(&oneWire);
 // Calibração vigente (atualizada via GET /api/config)
 float calA = DEFAULT_CAL_A;
 float calB = DEFAULT_CAL_B;
+uint64_t calibrationVersion = 0;
 
 // EMA (média móvel exponencial)
 float emaValue = -1.0f;  // -1 indica "não inicializado"
@@ -48,6 +49,7 @@ struct QueuedReading {
   float tempC;
   float moisture;
   uint64_t ts;   // epoch em ms: precisa de 64 bits (unsigned long tem 32 bits no ESP32)
+  uint64_t version; // Revisão usada na coleta, mesmo após reconexão.
   char sampleId[33];
 };
 QueuedReading offlineQueue[QUEUE_MAX_SIZE];
@@ -148,7 +150,7 @@ void enqueue(float raw, float tempC, float moisture, uint64_t ts) {
   }
   int idx = (queueHead + queueCount) % QUEUE_MAX_SIZE;
   QueuedReading &q = offlineQueue[idx];
-  q = { raw, tempC, moisture, ts, {} };
+  q = { raw, tempC, moisture, ts, calibrationVersion, {} };
   for (int i = 0; i < 4; i++) {
     snprintf(q.sampleId + i * 8, 9, "%08lx", (unsigned long)esp_random());
   }
@@ -181,6 +183,7 @@ int sendReading(const QueuedReading &q) {
   doc["moisture"] = moisture;
   doc["ts"] = q.ts;
   doc["sampleId"] = q.sampleId;
+  if (q.version) doc["calibrationVersion"] = q.version;
 
   String body;
   serializeJson(doc, body);
@@ -240,6 +243,7 @@ bool fetchConfig() {
     DeserializationError err = deserializeJson(doc, http.getString());
     if (!err && doc["a"].is<float>() && doc["b"].is<float>() &&
         isfinite(doc["a"].as<float>()) && isfinite(doc["b"].as<float>())) {
+      calibrationVersion = doc["calibrationVersion"] | uint64_t(0);
       valid = true;
       configReady = true;
       float newA = doc["a"].as<float>();
